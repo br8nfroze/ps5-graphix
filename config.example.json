@@ -1,0 +1,10 @@
+{
+  "obsOverlayPort": 3737,
+  "ps5": {
+    "ip": "<YOUR_PS5_IP>",
+    "ftpPorts": [1337, 2121],
+    "liveShellVideoDir": "/data/LiveShell/video",
+    "liveShellConfigPath": "/data/LiveShell/config.txt",
+    "appTitleId": "PPSA99420"
+  }
+}

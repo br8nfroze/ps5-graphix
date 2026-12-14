@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PS5-GRAPHIX — 3D Y2K Liquid-Chrome Logo Studio</title>
+  <meta name="description" content="3D Y2K Liquid-Chrome Logo Studio & Transparent OBS Overlay for PS5 Homebrew & Desktop by br8nfroze." />
+  <link rel="icon" type="image/png" href="./icon.png" />
+  <style>
+    :root {
+      --bg: #050507;
+      --card: rgba(16, 17, 24, 0.72);
+      --border: rgba(255, 255, 255, 0.12);
+      --border-hi: rgba(165, 180, 252, 0.45);
+      --text: #f4f4f6;
+      --muted: #9ca3af;
+      --accent: #818cf8;
+      --chrome: linear-gradient(135deg, #ffffff 0%, #c7d2fe 35%, #71717a 52%, #f8fafc 74%, #a5b4fc 100%);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background:
+        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(99, 102, 241, 0.22), transparent 65%),
+        radial-gradient(ellipse 60% 40% at 85% 90%, rgba(168, 85, 247, 0.12), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      min-height: 100vh;
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+
+    /* Subtle Y2K cyber grid backdrop */
+    .grid-bg {
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(circle at 50% 30%, black 20%, transparent 80%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .wrap {
+      position: relative;
+      z-index: 1;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 56px 24px 80px;
+    }
+
+    .hero {
+      text-align: center;
+      padding: 24px 0 44px;
+    }
+
+    .sigil-wrap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      border-radius: 28px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75), 0 0 40px rgba(129, 140, 248, 0.16);
+      margin-bottom: 24px;
+    }
+
+    .sigil-wrap img {
+      width: 96px;
+      height: 96px;
+      display: block;
+      border-radius: 18px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      color: #c7d2fe;
+      background: rgba(129, 140, 248, 0.1);
+      border: 1px solid rgba(129, 140, 248, 0.3);
+      padding: 6px 14px;
+      border-radius: 999px;
+      margin-bottom: 18px;
+    }
+
+    h1 {
+      font-size: clamp(2.4rem, 6vw, 4.2rem);
+      font-weight: 900;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      background: var(--chrome);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 6px 26px rgba(165, 180, 252, 0.22));
+      margin-bottom: 14px;
+    }
+
+    .tagline {
+      max-width: 620px;
+      margin: 0 auto 30px;
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 13px 22px;
+      border-radius: 14px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      text-decoration: none;
+      transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+      cursor: pointer;
+    }
+
+    .btn:hover { transform: translateY(-2px); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #ffffff, #c7d2fe);
+      color: #050507;
+      box-shadow: 0 12px 32px rgba(165, 180, 252, 0.22);
+    }
+
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+    }
+
+    .btn-ghost:hover { border-color: var(--border-hi); background: rgba(255, 255, 255, 0.09); }
+
+    .release-meta {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: #71717a;
+    }
+
+    .divider {
+      text-align: center;
+      color: rgba(165, 180, 252, 0.45);
+      letter-spacing: 0.5em;
+      font-size: 12px;
+      margin: 40px 0 36px;
+      user-select: none;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 22px;
+      backdrop-filter: blur(18px);
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+
+    .card:hover {
+      border-color: var(--border-hi);
+      transform: translateY(-2px);
+    }
+
+    .card-kicker {
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .card h2 {
+      font-size: 1.08rem;
+      margin-bottom: 8px;
+      color: #fff;
+    }
+
+    .card p {
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .code-box {
+      margin-top: 28px;
+      background: rgba(10, 11, 16, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px 22px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      color: #d4d4d8;
+      overflow-x: auto;
+    }
+
+    .code-box strong { color: #a5b4fc; }
+
+    footer {
+      text-align: center;
+      margin-top: 56px;
+      font-size: 12px;
+      color: #71717a;
+    }
+
+    footer a { color: #a5b4fc; text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <main class="wrap">
+    <section class="hero">
+      <div class="sigil-wrap">
+        <img src="./icon.png" alt="ps5-graphix chrome sigil" />
+      </div>
+      <div>
+        <span class="eyebrow">✦ Y2K Liquid-Chrome · Cybersigilism · 100% Offline ✦</span>
+      </div>
+      <h1>PS5-GRAPHIX</h1>
+      <p class="tagline">
+        Real-time 3D Y2K Liquid-Chrome Logo Studio, transparent OBS Browser Source overlay,
+        and wireless PS5 LiveShell wallpaper helper — built for jailbroken PS5 &amp; Desktop.
+      </p>
+
+      <div class="cta-row">
+        <a id="downloadExeBtn" class="btn btn-primary" href="https://github.com/br8nfroze/ps5-graphix/releases/latest">
+          <span>⬇</span>
+          <span id="downloadExeLabel">Download Latest Release</span>
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/br8nfroze/ps5-graphix">
+          <span>✦</span>
+          <span>View Source on GitHub</span>
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/br8nfroze/ps5-graphix/releases">
+          <span>All Releases</span>
+        </a>
+      </div>
+      <div id="releaseMeta" class="release-meta">Fetching latest release from br8nfroze/ps5-graphix…</div>
+    </section>
+
+    <div class="divider">• ─── ✦ ─── •</div>
+
+    <section class="grid">
+      <article class="card">
+        <div class="card-kicker">01 · 3D Chrome Engine</div>
+        <h2>Liquid-Chrome &amp; Cybersigilism</h2>
+        <p>Extruded beveled 3D typography in Three.js with studio softbox reflections, orbital rings, and custom .ttf / .otf / .woff font support.</p>
+      </article>
+
+      <article class="card">
+        <div class="card-kicker">02 · OBS Studio</div>
+        <h2>Transparent Live Overlay</h2>
+        <p>Built-in offline WebSocket server (<code>localhost:3737/overlay</code>) syncs text, finish, X/Y screen position, and spin speed live with zero HUD.</p>
+      </article>
+
+      <article class="card">
+        <div class="card-kicker">03 · PS5 Wireless Helper</div>
+        <h2>1-Click LiveShell MP4 Push</h2>
+        <p>Render 1080p/4K 60fps H.264 looping chrome wallpapers on Windows and beam them straight to PS5 <code>/data/LiveShell/video/</code> over FTP.</p>
+      </article>
+
+      <article class="card">
+        <div class="card-kicker">04 · PS5 Console App</div>
+        <h2>DualSense + Native Audio</h2>
+        <p>Full DualSense navigation, PS5 system font browser, CAS 1080p/4K wallpaper upscaler + GIF converter, and native 48 kHz looping BGM.</p>
+      </article>
+    </section>
+
+    <div class="code-box">
+      <div><strong># Run Desktop Studio from Source</strong></div>
+      <div>git clone https://github.com/br8nfroze/ps5-graphix.git</div>
+      <div>cd ps5-graphix &amp;&amp; npm install &amp;&amp; npm start</div>
+    </div>
+
+    <footer>
+      ✦ <a href="https://github.com/br8nfroze/ps5-graphix">br8nfroze/ps5-graphix</a> · 100% offline-first · built for PS5 &amp; OBS creators ✦
+    </footer>
+  </main>
+
+  <script>
+    (async function loadLatestRelease() {
+      const btn = document.getElementById('downloadExeBtn');
+      const label = document.getElementById('downloadExeLabel');
+      const meta = document.getElementById('releaseMeta');
+      try {
+        const res = await fetch('https://api.github.com/repos/br8nfroze/ps5-graphix/releases/latest', {
+          headers: { Accept: 'application/vnd.github+json' }
+        });
+        if (!res.ok) throw new Error('No published release yet');
+        const rel = await res.json();
+        const exe = (rel.assets || []).find((a) => /\.exe$/i.test(a.name)) || (rel.assets || [])[0];
+        if (exe && exe.browser_download_url) {
+          btn.href = exe.browser_download_url;
+          const mb = (exe.size / (1024 * 1024)).toFixed(1);
+          label.textContent = `Download ${rel.tag_name} (${mb} MB)`;
+          meta.textContent = `${rel.tag_name} · ${exe.name}`;
+        } else {
+          btn.href = rel.html_url || btn.href;
+          label.textContent = `View Release ${rel.tag_name}`;
+          meta.textContent = `Latest tag: ${rel.tag_name}`;
+        }
+      } catch (_e) {
+        meta.textContent = 'Releases available at github.com/br8nfroze/ps5-graphix/releases';
+      }
+    })();
+  </script>
+</body>
+</html>

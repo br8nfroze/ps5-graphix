@@ -1,0 +1,2423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>graphix</title>
+    <link rel="icon" type="image/png" href="/assets/icon.png">
+    <!-- Offline Bundled Styles & Fonts -->
+    <link rel="stylesheet" href="/vendor/tailwind.css">
+    <link rel="stylesheet" href="/vendor/fonts.css">
+    <!-- Offline Bundled Libraries -->
+    <script src="/vendor/lucide.min.js"></script>
+    <script src="/vendor/three.min.js"></script>
+    <script src="/vendor/opentype.min.js"></script>
+
+    <style>
+        html, body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #000000;
+            user-select: none;
+        }
+
+        .font-y2k {
+            font-family: 'Orbitron', sans-serif;
+        }
+
+        /* Background Modes */
+        body.bg-oled {
+            background: radial-gradient(circle at 50% 50%, #11131a 0%, #000000 75%);
+        }
+
+        html.overlay-mode,
+        body.bg-transparent,
+        body.overlay-mode {
+            background: transparent !important;
+            background-color: transparent !important;
+        }
+
+        body.bg-chroma {
+            background: #00FF00 !important;
+        }
+
+        body.bg-cybergrid {
+            background-color: #050508;
+            background-image: 
+                radial-gradient(circle at 50% 50%, rgba(99, 102, 241, 0.16) 0%, rgba(0, 0, 0, 0.92) 70%),
+                linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+            background-size: 100% 100%, 44px 44px, 44px 44px;
+        }
+
+        /* Guarantee OBS overlay NEVER displays any UI chrome or black loader */
+        html.overlay-mode #topBadge,
+        html.overlay-mode #topActions,
+        html.overlay-mode #controlPanel,
+        html.overlay-mode #restoreUiBtn,
+        html.overlay-mode #toastBanner,
+        html.overlay-mode #loaderOverlay {
+            display: none !important;
+            visibility: hidden !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        html.overlay-mode #canvas-container {
+            cursor: default !important;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: grab;
+        }
+
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+
+        /* Custom Range Sliders */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 5px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.14);
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: #ffffff;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
+            transition: transform 0.15s ease;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.18);
+            border-radius: 9999px;
+        }
+    </style>
+
+    <!-- Immediately apply overlay-mode class before first paint so OBS has zero flash -->
+    <script>
+        (function () {
+            const isOverlay =
+                window.location.pathname === '/overlay' ||
+                new URLSearchParams(window.location.search).get('mode') === 'overlay';
+            if (isOverlay) {
+                document.documentElement.classList.add('overlay-mode');
+            }
+        })();
+    </script>
+</head>
+<body class="bg-oled text-white">
+
+    <!-- 3D Viewport Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Loading Indicator -->
+    <div id="loaderOverlay" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 backdrop-blur-md transition-opacity duration-500">
+        <div class="w-12 h-12 rounded-full border-2 border-white/20 border-t-white animate-spin mb-4"></div>
+        <p class="font-y2k text-xs tracking-[0.3em] text-zinc-300 uppercase">Forging Liquid Chrome...</p>
+    </div>
+
+    <!-- Clean View Restore Pill (Visible on hover when UI is hidden) -->
+    <button id="restoreUiBtn" onclick="toggleCleanView(false)"
+        class="hidden fixed top-5 right-5 z-50 opacity-0 hover:opacity-100 focus:opacity-100 transition-opacity duration-300 bg-zinc-950/85 hover:bg-zinc-900 text-white border border-white/20 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-2xl backdrop-blur-xl flex items-center gap-2 cursor-pointer">
+        <i data-lucide="eye" class="w-4 h-4"></i>
+        <span>Show Controls (H)</span>
+    </button>
+
+    <!-- Floating Top-Left Brand Badge & Live OBS Status -->
+    <div id="topBadge" class="fixed top-5 left-5 z-30 flex items-center gap-3 bg-zinc-950/75 border border-white/15 px-4 py-2.5 rounded-2xl backdrop-blur-xl shadow-2xl transition-all duration-300">
+        <div class="flex items-center gap-2.5">
+            <img src="/assets/icon.png" alt="graphix" class="w-5 h-5 rounded-md object-contain">
+            <span class="font-y2k text-xs font-bold tracking-[0.22em] text-zinc-100 lowercase">graphix</span>
+        </div>
+        <span class="h-4 w-px bg-white/15"></span>
+        <div id="obsStatusPill" class="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400" title="Local OBS Overlay Server on http://localhost:3737/overlay">
+            <span id="obsStatusDot" class="w-2 h-2 rounded-full bg-zinc-500"></span>
+            <span id="obsStatusText">OBS: Waiting</span>
+        </div>
+        <span class="h-4 w-px bg-white/15"></span>
+        <div id="bgmControls" class="flex items-center gap-2" title="Background Music Loop">
+            <button id="bgmToggleBtn" type="button" onclick="toggleBgmAudio()"
+                class="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-zinc-100 transition cursor-pointer">
+                <span id="bgmToggleIcon">🔊</span>
+                <span id="bgmToggleLabel">BGM</span>
+            </button>
+            <input id="bgmVolumeSlider" type="range" min="0" max="100" step="1" value="45" style="width: 68px;" title="BGM Volume">
+            <span id="bgmVolumeVal" class="font-mono text-[10px] text-zinc-400" style="min-width: 28px;">45%</span>
+        </div>
+    </div>
+
+    <!-- Looping Background Music -->
+    <audio id="bgmAudio" src="./assets/bgm.mp3" loop preload="auto"></audio>
+
+    <!-- Floating Top-Right Quick Action Bar -->
+    <div id="topActions" class="fixed top-5 right-5 z-30 flex items-center gap-2 transition-all duration-300">
+        <button id="copyObsUrlBtn" onclick="copyObsOverlayUrl()"
+            class="flex items-center gap-2 bg-indigo-600/95 hover:bg-indigo-500 border border-indigo-400/50 px-3.5 py-2.5 rounded-2xl text-xs font-bold text-white backdrop-blur-xl shadow-xl transition cursor-pointer"
+            title="Copy http://localhost:3737/overlay to paste into OBS Studio Browser Source">
+            <i data-lucide="copy" class="w-4 h-4"></i>
+            <span id="copyObsBtnLabel">Copy OBS Browser Source URL</span>
+        </button>
+
+        <button onclick="toggleCleanView(true)"
+            class="flex items-center gap-2 bg-zinc-950/80 hover:bg-zinc-900 border border-white/15 px-3.5 py-2.5 rounded-2xl text-xs font-semibold text-zinc-200 backdrop-blur-xl shadow-xl transition cursor-pointer"
+            title="Hide UI in this window (Shortcut: H)">
+            <i data-lucide="eye-off" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">Clean View (H)</span>
+        </button>
+
+        <button id="togglePanelBtn" onclick="toggleControlPanel()"
+            class="flex items-center gap-2 bg-white text-black hover:bg-zinc-200 px-4 py-2.5 rounded-2xl text-xs font-bold shadow-xl transition cursor-pointer">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+            <span id="togglePanelLabel">Hide Panel</span>
+        </button>
+    </div>
+
+    <!-- Floating Glass Control Panel -->
+    <aside id="controlPanel" class="fixed top-20 right-5 z-30 w-[340px] sm:w-[365px] max-h-[calc(100vh-105px)] overflow-y-auto bg-zinc-950/80 border border-white/15 rounded-3xl p-5 backdrop-blur-2xl shadow-[0_25px_70px_rgba(0,0,0,0.85)] transition-all duration-300 space-y-5 text-xs">
+
+        <!-- Panel Tab Switcher -->
+        <div class="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-white/5 border border-white/10">
+            <button id="tabBtnStudio" onclick="switchPanelTab('studio')"
+                class="py-2 px-3 rounded-xl bg-white text-black text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1.5">
+                <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+                <span>Studio Controls</span>
+            </button>
+            <button id="tabBtnHelp" onclick="switchPanelTab('help')"
+                class="py-2 px-3 rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1.5">
+                <i data-lucide="book-open" class="w-3.5 h-3.5"></i>
+                <span>OBS &amp; Help Guide</span>
+            </button>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- TAB 1: STUDIO CONTROLS -->
+        <!-- ========================================== -->
+        <div id="tabStudioControls" class="space-y-5">
+
+        <!-- 1. Custom 3D Text Input -->
+        <div class="space-y-2">
+            <div class="flex items-center justify-between">
+                <label class="font-bold uppercase tracking-wider text-zinc-400 text-[11px]">3D Logo Word</label>
+                <span class="text-[10px] text-zinc-500">Real-time Extrusion</span>
+            </div>
+            <div class="flex gap-2">
+                <input id="logoTextInput" type="text" value="graphix" maxlength="16" placeholder="enter text..."
+                    class="w-full bg-white/5 border border-white/15 focus:border-white rounded-xl px-3.5 py-2.5 font-y2k text-sm font-bold tracking-wider text-white focus:outline-none transition">
+                <button onclick="resetCameraView()" title="Reset Camera Angle"
+                    class="px-3 rounded-xl bg-white/5 hover:bg-white/15 border border-white/15 text-zinc-300 hover:text-white transition cursor-pointer">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+
+        <hr class="border-white/10">
+
+        <!-- 1.5 Typography Style & Custom Font Upload -->
+        <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+                <label class="font-bold uppercase tracking-wider text-zinc-400 text-[11px]">Typography Style</label>
+                <span id="activeFontLabel" class="text-[10px] text-zinc-400 font-mono truncate max-w-[140px]">Y2K Wide</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+                <button onclick="setFontStyleMode('y2k')" data-fontstyle="y2k"
+                    class="fontstyle-btn py-2 px-2 rounded-xl bg-white/15 border border-white text-[11px] font-semibold text-white transition cursor-pointer">
+                    Y2K Wide
+                </button>
+                <button onclick="setFontStyleMode('cybersigilism')" data-fontstyle="cybersigilism"
+                    class="fontstyle-btn py-2 px-2 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer">
+                    Cybersigilism
+                </button>
+                <button onclick="setFontStyleMode('neotribal')" data-fontstyle="neotribal"
+                    class="fontstyle-btn py-2 px-2 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer">
+                    Neo-Tribal
+                </button>
+            </div>
+
+            <!-- Custom Font File Upload (.ttf / .otf / .woff) -->
+            <div class="pt-0.5">
+                <input id="customFontInput" type="file" accept=".ttf,.otf,.woff" class="hidden" onchange="handleCustomFontUpload(event)">
+                <div class="flex gap-2">
+                    <button onclick="document.getElementById('customFontInput').click()"
+                        class="flex-1 py-2 px-3 rounded-xl bg-white/5 hover:bg-white/15 border border-dashed border-white/25 hover:border-white/60 text-[11px] font-semibold text-zinc-200 transition cursor-pointer flex items-center justify-center gap-2">
+                        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                        <span id="uploadFontBtnText">Upload Font (.ttf / .otf / .woff)</span>
+                    </button>
+                    <button id="clearCustomFontBtn" onclick="clearCustomFont()" title="Remove Custom Font"
+                        class="hidden px-2.5 rounded-xl bg-white/5 hover:bg-red-500/20 border border-white/10 text-zinc-400 hover:text-red-300 transition cursor-pointer">
+                        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <hr class="border-white/10">
+
+        <!-- 2. Chrome Material & Finish Presets -->
+        <div class="space-y-2.5">
+            <label class="block font-bold uppercase tracking-wider text-zinc-400 text-[11px]">Liquid Chrome Finish</label>
+            <div class="grid grid-cols-2 gap-2">
+                <button onclick="setChromePreset('silver')" data-chrome="silver"
+                    class="chrome-btn py-2 px-2.5 rounded-xl bg-white/15 border border-white text-[11px] font-semibold text-white transition cursor-pointer flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-zinc-400 to-white shrink-0"></span>
+                    Liquid Silver
+                </button>
+                <button onclick="setChromePreset('obsidian')" data-chrome="obsidian"
+                    class="chrome-btn py-2 px-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-black via-zinc-700 to-zinc-300 border border-white/30 shrink-0"></span>
+                    Obsidian Chrome
+                </button>
+                <button onclick="setChromePreset('blood')" data-chrome="blood"
+                    class="chrome-btn py-2 px-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-red-950 via-red-600 to-rose-300 shrink-0"></span>
+                    Blood Mercury
+                </button>
+                <button onclick="setChromePreset('holo')" data-chrome="holo"
+                    class="chrome-btn py-2 px-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-fuchsia-500 via-cyan-400 to-amber-300 shrink-0"></span>
+                    Holo Prism
+                </button>
+                <button onclick="setChromePreset('orange')" data-chrome="orange"
+                    class="chrome-btn py-2 px-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-orange-600 to-amber-300 shrink-0"></span>
+                    Cyber Amber
+                </button>
+                <button onclick="setChromePreset('acid')" data-chrome="acid"
+                    class="chrome-btn py-2 px-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-lime-600 to-lime-300 shrink-0"></span>
+                    Acid Green
+                </button>
+                <button onclick="setChromePreset('ice')" data-chrome="ice"
+                    class="chrome-btn py-2 px-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-sky-500 to-cyan-200 shrink-0"></span>
+                    Ice Blue
+                </button>
+                <button onclick="setChromePreset('gold')" data-chrome="gold"
+                    class="chrome-btn py-2 px-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-amber-600 to-yellow-200 shrink-0"></span>
+                    24K Gold
+                </button>
+            </div>
+        </div>
+
+        <hr class="border-white/10">
+
+        <!-- 3. Spin Motion & Axis -->
+        <div class="space-y-3">
+            <label class="block font-bold uppercase tracking-wider text-zinc-400 text-[11px]">360° Spin Motion</label>
+            <div class="grid grid-cols-3 gap-2">
+                <button onclick="setSpinAxis('turntable')" data-axis="turntable"
+                    class="axis-btn py-2 px-2 rounded-xl bg-white/15 border border-white text-[11px] font-semibold text-white transition cursor-pointer">
+                    Y-Turntable
+                </button>
+                <button onclick="setSpinAxis('wobble')" data-axis="wobble"
+                    class="axis-btn py-2 px-2 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer">
+                    Y2K Wobble
+                </button>
+                <button onclick="setSpinAxis('tumble')" data-axis="tumble"
+                    class="axis-btn py-2 px-2 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer">
+                    3D Tumble
+                </button>
+            </div>
+
+            <!-- Spin Speed Slider -->
+            <div class="space-y-1.5 pt-1">
+                <div class="flex justify-between text-zinc-300">
+                    <span>Spin Speed</span>
+                    <span id="spinSpeedVal" class="font-mono text-zinc-400">1.2x</span>
+                </div>
+                <input id="spinSpeedSlider" type="range" min="-4" max="4" step="0.1" value="1.2" class="w-full">
+            </div>
+        </div>
+
+        <hr class="border-white/10">
+
+        <!-- 4. Geometry & Surface Sliders -->
+        <div class="space-y-3">
+            <label class="block font-bold uppercase tracking-wider text-zinc-400 text-[11px]">Chrome Geometry &amp; Surface</label>
+
+            <!-- Extrusion & Bevel Depth -->
+            <div class="space-y-1">
+                <div class="flex justify-between text-zinc-300">
+                    <span>Bevel &amp; Extrude Depth</span>
+                    <span id="depthVal" class="font-mono text-zinc-400">0.48</span>
+                </div>
+                <input id="depthSlider" type="range" min="0.1" max="1.2" step="0.02" value="0.48" class="w-full">
+            </div>
+
+            <!-- Surface Roughness (Mirror Polish vs Brushed) -->
+            <div class="space-y-1">
+                <div class="flex justify-between text-zinc-300">
+                    <span>Liquid Mirror Polish</span>
+                    <span id="roughnessVal" class="font-mono text-zinc-400">94%</span>
+                </div>
+                <input id="roughnessSlider" type="range" min="0.02" max="0.45" step="0.01" value="0.06" class="w-full">
+            </div>
+
+            <!-- Zoom / Scale -->
+            <div class="space-y-1">
+                <div class="flex justify-between text-zinc-300">
+                    <span>Logo Scale / Zoom</span>
+                    <span id="scaleVal" class="font-mono text-zinc-400">1.00x</span>
+                </div>
+                <input id="scaleSlider" type="range" min="0.25" max="1.75" step="0.05" value="1.0" class="w-full">
+            </div>
+        </div>
+
+        <hr class="border-white/10">
+
+        <!-- 4.5 Stream Screen Position & Corner Presets -->
+        <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+                <label class="font-bold uppercase tracking-wider text-zinc-400 text-[11px]">Stream Screen Position</label>
+                <button onclick="setScreenPosition(0, 0)" class="text-[10px] text-zinc-400 hover:text-white underline cursor-pointer">Center</button>
+            </div>
+
+            <!-- Quick Corner Badges -->
+            <div class="grid grid-cols-5 gap-1.5">
+                <button onclick="setScreenPosition(-3.3, 1.75)" title="Top Left"
+                    class="py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-zinc-300 transition cursor-pointer">
+                    ↖ TL
+                </button>
+                <button onclick="setScreenPosition(3.3, 1.75)" title="Top Right"
+                    class="py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-zinc-300 transition cursor-pointer">
+                    ↗ TR
+                </button>
+                <button onclick="setScreenPosition(0, 0)" title="Center"
+                    class="py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-[10px] font-bold text-white transition cursor-pointer">
+                    • MID
+                </button>
+                <button onclick="setScreenPosition(-3.3, -1.75)" title="Bottom Left"
+                    class="py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-zinc-300 transition cursor-pointer">
+                    ↙ BL
+                </button>
+                <button onclick="setScreenPosition(3.3, -1.75)" title="Bottom Right"
+                    class="py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-zinc-300 transition cursor-pointer">
+                    ↘ BR
+                </button>
+            </div>
+
+            <!-- Horizontal X Offset -->
+            <div class="space-y-1">
+                <div class="flex justify-between text-zinc-300">
+                    <span>Horizontal (Left / Right)</span>
+                    <span id="posXVal" class="font-mono text-zinc-400">0.0</span>
+                </div>
+                <input id="posXSlider" type="range" min="-5.0" max="5.0" step="0.1" value="0" class="w-full">
+            </div>
+
+            <!-- Vertical Y Offset -->
+            <div class="space-y-1">
+                <div class="flex justify-between text-zinc-300">
+                    <span>Vertical (Down / Up)</span>
+                    <span id="posYVal" class="font-mono text-zinc-400">0.0</span>
+                </div>
+                <input id="posYSlider" type="range" min="-3.0" max="3.0" step="0.1" value="0" class="w-full">
+            </div>
+        </div>
+
+        <hr class="border-white/10">
+
+        <!-- 5. Y2K Ornaments Toggles -->
+        <div class="space-y-2.5">
+            <label class="block font-bold uppercase tracking-wider text-zinc-400 text-[11px]">Y2K &amp; Sigil Ornaments</label>
+            
+            <label class="flex items-center justify-between cursor-pointer py-0.5">
+                <span class="text-zinc-200">Cybersigilism Thorn Halo Wings</span>
+                <input id="toggleSigilWings" type="checkbox" onchange="toggleOrnaments()" class="w-4 h-4 accent-white rounded cursor-pointer">
+            </label>
+
+            <label class="flex items-center justify-between cursor-pointer py-0.5">
+                <span class="text-zinc-200">Chrome Orbital Swoosh Rings</span>
+                <input id="toggleRings" type="checkbox" checked onchange="toggleOrnaments()" class="w-4 h-4 accent-white rounded cursor-pointer">
+            </label>
+
+            <label class="flex items-center justify-between cursor-pointer py-0.5">
+                <span class="text-zinc-200">4-Point Y2K Star Sparkles</span>
+                <input id="toggleStars" type="checkbox" checked onchange="toggleOrnaments()" class="w-4 h-4 accent-white rounded cursor-pointer">
+            </label>
+
+            <label class="flex items-center justify-between cursor-pointer py-0.5">
+                <span class="text-zinc-200">Ambient Starfield Dust</span>
+                <input id="toggleDust" type="checkbox" checked onchange="toggleOrnaments()" class="w-4 h-4 accent-white rounded cursor-pointer">
+            </label>
+        </div>
+
+        <hr class="border-white/10">
+
+        <!-- 6. Preview Background Mode (Desktop Preview Only — OBS stays Transparent) -->
+        <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+                <label class="font-bold uppercase tracking-wider text-zinc-400 text-[11px]">Preview Background</label>
+                <span class="text-[10px] text-zinc-500">OBS stays transparent</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <button onclick="setBackgroundMode('oled')" data-bg="oled"
+                    class="bg-btn py-2 px-3 rounded-xl bg-white/15 border border-white text-[11px] font-semibold text-left text-white transition cursor-pointer">
+                    ⚫ OLED Black
+                </button>
+                <button onclick="setBackgroundMode('transparent')" data-bg="transparent"
+                    class="bg-btn py-2 px-3 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-left text-zinc-300 hover:bg-white/10 transition cursor-pointer">
+                    🏁 Transparent
+                </button>
+                <button onclick="setBackgroundMode('chroma')" data-bg="chroma"
+                    class="bg-btn py-2 px-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-[11px] font-semibold text-left text-emerald-300 hover:bg-emerald-900/60 transition cursor-pointer">
+                    🟩 Chroma Green
+                </button>
+                <button onclick="setBackgroundMode('cybergrid')" data-bg="cybergrid"
+                    class="bg-btn py-2 px-3 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-left text-zinc-300 hover:bg-white/10 transition cursor-pointer">
+                    🌐 Y2K Cyber Grid
+                </button>
+            </div>
+        </div>
+
+        <!-- 7. PS5 & Video Loop Export Card -->
+        <hr class="border-white/10">
+
+        <div class="rounded-2xl bg-gradient-to-br from-sky-950/60 via-indigo-950/50 to-zinc-950/80 border border-sky-400/30 p-3.5 space-y-3">
+            <div class="flex items-center justify-between">
+                <span class="font-bold uppercase tracking-wider text-sky-200 text-[11px] flex items-center gap-1.5">
+                    <i data-lucide="film" class="w-3.5 h-3.5 text-sky-400"></i>
+                    PS5 &amp; Video Loop Export
+                </span>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-200 border border-sky-400/30">60fps MP4</span>
+            </div>
+
+            <!-- Resolution Selector -->
+            <div class="space-y-1.5">
+                <label class="block text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Resolution</label>
+                <div class="grid grid-cols-2 gap-1.5">
+                    <button type="button" onclick="setExportResolution('1080p')" data-export-res="1080p"
+                        class="export-res-btn py-2 px-2.5 rounded-xl bg-white/15 border border-white text-[11px] font-semibold text-white transition cursor-pointer">
+                        1080p (1920×1080)
+                    </button>
+                    <button type="button" onclick="setExportResolution('4k')" data-export-res="4k"
+                        class="export-res-btn py-2 px-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer">
+                        4K UHD (3840×2160)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Duration Selector -->
+            <div class="space-y-1.5">
+                <label class="block text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Loop Duration</label>
+                <div class="grid grid-cols-3 gap-1.5">
+                    <button type="button" onclick="setExportDuration(6)" data-export-dur="6"
+                        class="export-dur-btn py-2 px-1.5 rounded-xl bg-white/15 border border-white text-[10px] font-semibold text-white transition cursor-pointer">
+                        6s (1 Full Spin)
+                    </button>
+                    <button type="button" onclick="setExportDuration(12)" data-export-dur="12"
+                        class="export-dur-btn py-2 px-1.5 rounded-xl bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer">
+                        12s Loop
+                    </button>
+                    <button type="button" onclick="setExportDuration(30)" data-export-dur="30"
+                        class="export-dur-btn py-2 px-1.5 rounded-xl bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer">
+                        30s Loop
+                    </button>
+                </div>
+            </div>
+
+            <!-- Export Background Selector -->
+            <div class="space-y-1.5">
+                <label class="block text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Opaque Video Backdrop</label>
+                <div class="grid grid-cols-2 gap-1.5">
+                    <button type="button" onclick="setExportBackground('oled')" data-export-bg="oled"
+                        class="export-bg-btn py-1.5 px-2.5 rounded-xl bg-white/15 border border-white text-[11px] font-semibold text-white transition cursor-pointer">
+                        ⚫ OLED Black
+                    </button>
+                    <button type="button" onclick="setExportBackground('cybergrid')" data-export-bg="cybergrid"
+                        class="export-bg-btn py-1.5 px-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer">
+                        🌐 Y2K Cyber Grid
+                    </button>
+                </div>
+            </div>
+
+            <!-- Render & Export Button -->
+            <button id="exportLoopBtn" type="button" onclick="startVideoLoopExport()"
+                class="w-full py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 disabled:cursor-not-allowed text-black font-bold text-xs shadow-lg shadow-sky-500/20 transition cursor-pointer flex items-center justify-center gap-2">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span id="exportLoopBtnLabel">Render &amp; Export Loop Video</span>
+            </button>
+
+            <!-- Live Progress Bar -->
+            <div id="exportProgressContainer" class="hidden space-y-1.5 pt-1">
+                <div class="flex items-center justify-between text-[11px]">
+                    <span id="exportProgressText" class="text-sky-200 font-semibold">Preparing 60fps capture...</span>
+                    <span id="exportProgressPct" class="font-mono text-sky-300">0%</span>
+                </div>
+                <div class="w-full h-2 rounded-full bg-black/60 border border-white/10 overflow-hidden">
+                    <div id="exportProgressBar" class="h-full w-0 bg-gradient-to-r from-sky-400 to-indigo-400 transition-all duration-150"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Drag Hint Footer -->
+        <div class="pt-1 text-center text-[11px] text-zinc-500">
+            Drag anywhere on screen to orbit • Scroll to zoom
+        </div>
+
+        </div><!-- END TAB 1: STUDIO CONTROLS -->
+
+        <!-- ========================================== -->
+        <!-- TAB 2: OBS & HELP GUIDE -->
+        <!-- ========================================== -->
+        <div id="tabHelpGuide" class="hidden space-y-4">
+
+            <!-- OBS Studio Browser Source Setup -->
+            <div class="rounded-2xl bg-indigo-950/50 border border-indigo-400/30 p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <span class="font-bold uppercase tracking-wider text-indigo-200 text-[11px] flex items-center gap-1.5">
+                        <i data-lucide="radio" class="w-3.5 h-3.5 text-indigo-400"></i>
+                        OBS Studio Live Overlay
+                    </span>
+                    <span id="obsPanelBadge" class="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/10 text-zinc-300">Ready</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <code class="flex-1 bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-indigo-200 truncate">http://localhost:3737/overlay</code>
+                    <button onclick="copyObsOverlayUrl()" title="Copy OBS URL"
+                        class="px-2.5 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-[11px] font-bold transition cursor-pointer shrink-0">
+                        Copy
+                    </button>
+                </div>
+                <ol class="list-decimal list-inside space-y-1 text-[11px] text-zinc-300 leading-relaxed">
+                    <li>In OBS Studio, click <strong class="text-white">+</strong> under Sources and add a <strong class="text-white">Browser</strong> source.</li>
+                    <li>Paste <code class="text-indigo-200">http://localhost:3737/overlay</code> as the URL.</li>
+                    <li>Set Width to <strong class="text-white">1920</strong> and Height to <strong class="text-white">1080</strong>.</li>
+                    <li>Every edit (text, chrome finish, X/Y position, custom fonts, spin speed) syncs live with a transparent background and zero UI.</li>
+                </ol>
+            </div>
+
+            <!-- PS5 Wallpaper Export Guide -->
+            <div class="rounded-2xl bg-sky-950/45 border border-sky-400/30 p-3.5 space-y-2.5">
+                <div class="flex items-center gap-1.5">
+                    <i data-lucide="gamepad-2" class="w-4 h-4 text-sky-400"></i>
+                    <span class="font-bold uppercase tracking-wider text-sky-200 text-[11px]">PS5 Wallpaper Export</span>
+                </div>
+                <p class="text-[11px] text-zinc-300 leading-relaxed">
+                    Exports are automatically transcoded to PS5-compatible <strong class="text-white">H.264 MP4</strong> (<code class="text-sky-200">yuv420p</code>, 60fps, <code class="text-sky-200">+faststart</code>) with no HUD or UI overlays.
+                </p>
+                <div class="space-y-2 text-[11px] text-zinc-300 leading-relaxed">
+                    <div class="rounded-xl bg-black/40 border border-white/10 p-2.5">
+                        <div class="font-bold text-white mb-0.5">Prospero Themes (ThemePackCreator)</div>
+                        Open <strong class="text-sky-200">ThemePackCreator</strong>, drag and drop your exported <code class="text-sky-200">.mp4</code> into the dynamic background video slot, pack your theme, and install on your jailbroken PS5.
+                    </div>
+                    <div class="rounded-xl bg-black/40 border border-white/10 p-2.5">
+                        <div class="font-bold text-white mb-0.5">LiveShell</div>
+                        Save the <code class="text-sky-200">.mp4</code> directly to a USB drive (or transfer via FTP) into your LiveShell wallpapers folder and select it as your animated Home Screen loop.
+                    </div>
+                </div>
+                <p class="text-[10px] text-zinc-400">
+                    Tip: Choose <strong class="text-zinc-200">6s (1 Full Spin)</strong> with <strong class="text-zinc-200">OLED Black</strong> for a seamless infinite loop with crisp contrast behind PS5 icons.
+                </p>
+            </div>
+
+            <!-- Quick Shortcuts -->
+            <div class="rounded-2xl bg-white/5 border border-white/10 p-3.5 space-y-1.5 text-[11px] text-zinc-300">
+                <div class="font-bold uppercase tracking-wider text-zinc-400 text-[10px] mb-1">Shortcuts &amp; Controls</div>
+                <div><strong class="text-white">H</strong> — Toggle Clean View in desktop window</div>
+                <div><strong class="text-white">Left Drag</strong> — Orbit 3D logo angle</div>
+                <div><strong class="text-white">Scroll Wheel</strong> — Zoom camera in / out</div>
+                <div><strong class="text-white">Custom Fonts</strong> — Upload any <code class="text-zinc-200">.ttf</code>, <code class="text-zinc-200">.otf</code>, or <code class="text-zinc-200">.woff</code> file</div>
+            </div>
+
+        </div><!-- END TAB 2: OBS & HELP GUIDE -->
+    </aside>
+
+    <!-- Toast Notification -->
+    <div id="toastBanner" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-zinc-950/90 border border-white/20 text-white px-4 py-2.5 rounded-2xl text-xs font-semibold shadow-2xl backdrop-blur-xl opacity-0 pointer-events-none transition-all duration-300">
+        Clean View enabled — Press H or hover top-right to restore controls
+    </div>
+
+    <script>
+        // ==========================================
+        // MODE DETECTION (DESKTOP CONTROLLER VS OBS OVERLAY)
+        // ==========================================
+        const isOverlayMode =
+            window.location.pathname === '/overlay' ||
+            new URLSearchParams(window.location.search).get('mode') === 'overlay';
+
+        const OVERLAY_URL = (window.electronAPI && window.electronAPI.overlayUrl)
+            ? window.electronAPI.overlayUrl
+            : `${window.location.origin}/overlay`;
+
+        // ==========================================
+        // GLOBAL SCENE & STATE VARIABLES
+        // ==========================================
+        let scene, camera, renderer, envMapTexture;
+        let logoPivot, textMesh, orbitalGroup, starsGroup, sigilGroup, dustParticles;
+        let loadedFont = null;
+        let customOpenTypeFont = null;
+        let customFontName = '';
+        let chromeMaterial = null;
+        let ringMaterial = null;
+        let starMaterial = null;
+
+        // Lighting references for dynamic color tinting
+        let keyLight, rimLight1, rimLight2, underLight;
+
+        // WebSocket Live Sync State
+        let ws = null;
+        let wsReconnectTimer = null;
+        let isApplyingRemoteState = false;
+        let cameraSyncThrottleTimer = null;
+
+        // Interactive Camera Drag Orbit State
+        let isDragging = false;
+        let prevPointer = { x: 0, y: 0 };
+        let userRotationOffset = { x: 0.08, y: 0 };
+        let cameraDistance = 7.2;
+
+        // PS5 / Video Loop Exporter State
+        let isExportingVideo = false;
+        let exportConfig = {
+            resolution: '1080p', // '1080p' | '4k'
+            duration: 6,         // 6 | 12 | 30 (seconds)
+            bgMode: 'oled'       // 'oled' | 'cybergrid'
+        };
+        let exportLoopState = {
+            spinVel: 0,
+            startTime: 0,
+            duration: 6
+        };
+
+        const config = {
+            text: 'graphix',
+            fontStyleMode: 'y2k', // 'y2k' | 'cybersigilism' | 'neotribal' | 'custom'
+            chromePreset: 'silver',
+            spinAxis: 'turntable', // 'turntable' | 'wobble' | 'tumble'
+            spinSpeed: 1.2,
+            extrudeDepth: 0.48,
+            roughness: 0.06,
+            scale: 1.0,
+            posX: 0,
+            posY: 0,
+            showSigilWings: false,
+            showRings: true,
+            showStars: true,
+            showDust: true,
+            bgMode: isOverlayMode ? 'transparent' : 'oled',
+            cleanView: isOverlayMode,
+            panelOpen: !isOverlayMode
+        };
+
+        // Liquid Chrome Material Presets
+        const chromePresets = {
+            silver: {
+                color: 0xffffff,
+                emissive: 0x05070a,
+                keyColor: 0xffffff,
+                rim1: 0xa5b4fc,
+                rim2: 0x38bdf8,
+                under: 0xe2e8f0
+            },
+            obsidian: {
+                color: 0x3f3f46,
+                emissive: 0x050507,
+                keyColor: 0xe4e4e7,
+                rim1: 0x818cf8,
+                rim2: 0xf43f5e,
+                under: 0x52525b
+            },
+            blood: {
+                color: 0xff4d6d,
+                emissive: 0x2b050c,
+                keyColor: 0xffccd5,
+                rim1: 0xff0a37,
+                rim2: 0x9d0208,
+                under: 0x800f2f
+            },
+            holo: {
+                color: 0xf5d0fe,
+                emissive: 0x1a0b2e,
+                keyColor: 0xffffff,
+                rim1: 0xf43f5e,
+                rim2: 0x22d3ee,
+                under: 0xa855f7
+            },
+            orange: {
+                color: 0xffb36b,
+                emissive: 0x1f0a00,
+                keyColor: 0xfff1e6,
+                rim1: 0xff5a00,
+                rim2: 0xfacc15,
+                under: 0xea580c
+            },
+            acid: {
+                color: 0xd9f99d,
+                emissive: 0x091a02,
+                keyColor: 0xf7fee7,
+                rim1: 0x84cc16,
+                rim2: 0x10b981,
+                under: 0x65a30d
+            },
+            ice: {
+                color: 0xbae6fd,
+                emissive: 0x041527,
+                keyColor: 0xf0f9ff,
+                rim1: 0x0ea5e9,
+                rim2: 0x6366f1,
+                under: 0x38bdf8
+            },
+            gold: {
+                color: 0xfde68a,
+                emissive: 0x1c1102,
+                keyColor: 0xfef9c3,
+                rim1: 0xf59e0b,
+                rim2: 0xfb7185,
+                under: 0xd97706
+            }
+        };
+
+        // ==========================================
+        // INITIALIZATION
+        // ==========================================
+        window.onload = function () {
+            if (isOverlayMode) {
+                document.documentElement.classList.add('overlay-mode');
+                document.body.classList.remove('bg-oled', 'bg-chroma', 'bg-cybergrid');
+                document.body.classList.add('bg-transparent', 'overlay-mode');
+            } else {
+                lucide.createIcons();
+            }
+
+            initThreeScene();
+            loadFontAndBuildLogo();
+
+            if (!isOverlayMode) {
+                setupUIListeners();
+                setupCanvasInteraction();
+                initBgmPlayer();
+            }
+
+            connectWebSocket();
+            animate();
+        };
+
+        // ==========================================
+        // BASE64 HELPERS FOR CUSTOM FONT SYNC
+        // ==========================================
+        function arrayBufferToBase64(buffer) {
+            const bytes = new Uint8Array(buffer);
+            const chunkSize = 0x8000;
+            let binary = '';
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+                binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+            }
+            return btoa(binary);
+        }
+
+        function base64ToArrayBuffer(base64) {
+            const binary = atob(base64);
+            const len = binary.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            return bytes.buffer;
+        }
+
+        // ==========================================
+        // ONE-CLICK COPY OBS BROWSER SOURCE URL
+        // ==========================================
+        async function copyObsOverlayUrl() {
+            let copied = false;
+            try {
+                if (window.electronAPI && window.electronAPI.copyToClipboard) {
+                    await window.electronAPI.copyToClipboard(OVERLAY_URL);
+                    copied = true;
+                } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(OVERLAY_URL);
+                    copied = true;
+                }
+            } catch (_e) {}
+
+            if (!copied) {
+                const tempInput = document.createElement('input');
+                tempInput.value = OVERLAY_URL;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                document.execCommand('copy');
+                document.body.removeChild(tempInput);
+            }
+
+            const label = document.getElementById('copyObsBtnLabel');
+            if (label) {
+                label.textContent = 'Copied! Paste in OBS';
+                setTimeout(() => {
+                    label.textContent = 'Copy OBS Browser Source URL';
+                }, 2200);
+            }
+
+            showToast(`Copied ${OVERLAY_URL} — Add as Browser Source in OBS Studio!`);
+        }
+
+        // ==========================================
+        // WEBSOCKET REAL-TIME DESKTOP <-> OBS SYNC
+        // ==========================================
+        function updateObsConnectionIndicator(count) {
+            if (isOverlayMode) return;
+            const dot = document.getElementById('obsStatusDot');
+            const text = document.getElementById('obsStatusText');
+            const badge = document.getElementById('obsPanelBadge');
+
+            if (count > 0) {
+                if (dot) {
+                    dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                }
+                if (text) {
+                    text.textContent = `OBS: ${count} Live`;
+                    text.className = 'text-emerald-300';
+                }
+                if (badge) {
+                    badge.textContent = `${count} Connected`;
+                    badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
+                }
+            } else {
+                if (dot) {
+                    dot.className = 'w-2 h-2 rounded-full bg-zinc-500';
+                }
+                if (text) {
+                    text.textContent = 'OBS: Waiting';
+                    text.className = 'text-zinc-400';
+                }
+                if (badge) {
+                    badge.textContent = 'Ready';
+                    badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/10 text-zinc-300';
+                }
+            }
+        }
+
+        function connectWebSocket() {
+            if (wsReconnectTimer) {
+                clearTimeout(wsReconnectTimer);
+                wsReconnectTimer = null;
+            }
+
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const role = isOverlayMode ? 'overlay' : 'controller';
+            const wsUrl = `${protocol}//${window.location.host}/ws?role=${role}`;
+
+            try {
+                ws = new WebSocket(wsUrl);
+            } catch (_e) {
+                scheduleReconnect();
+                return;
+            }
+
+            ws.onopen = () => {
+                if (!isOverlayMode) {
+                    // Push current desktop state immediately so any OBS overlay has authoritative config
+                    broadcastStateUpdate();
+                } else {
+                    ws.send(JSON.stringify({ type: 'REQUEST_STATE' }));
+                }
+            };
+
+            ws.onmessage = (event) => {
+                let msg;
+                try {
+                    msg = JSON.parse(event.data);
+                } catch (_e) {
+                    return;
+                }
+
+                if (msg.type === 'OVERLAY_COUNT') {
+                    updateObsConnectionIndicator(msg.count || 0);
+                } else if (msg.type === 'FULL_SYNC' && msg.state) {
+                    if (msg.state.customFont && msg.state.customFont.base64) {
+                        applyIncomingCustomFont(msg.state.customFont.name, msg.state.customFont.base64, false);
+                    }
+                    if (msg.state.config) {
+                        applyIncomingSync({ type: 'STATE_SYNC', config: msg.state.config });
+                    }
+                    if (msg.state.camera) {
+                        applyIncomingCamera(msg.state.camera);
+                    }
+                } else if (msg.type === 'STATE_SYNC') {
+                    applyIncomingSync(msg);
+                } else if (msg.type === 'CAMERA_SYNC' && msg.camera) {
+                    applyIncomingCamera(msg.camera);
+                } else if (msg.type === 'CUSTOM_FONT_UPLOAD' && msg.base64) {
+                    applyIncomingCustomFont(msg.name, msg.base64, true);
+                } else if (msg.type === 'CUSTOM_FONT_CLEAR') {
+                    applyIncomingCustomFontClear();
+                }
+            };
+
+            ws.onclose = () => {
+                ws = null;
+                if (!isOverlayMode) {
+                    updateObsConnectionIndicator(0);
+                }
+                scheduleReconnect();
+            };
+
+            ws.onerror = () => {
+                // onclose will trigger reconnect
+            };
+        }
+
+        function scheduleReconnect() {
+            if (wsReconnectTimer) return;
+            wsReconnectTimer = setTimeout(() => {
+                wsReconnectTimer = null;
+                connectWebSocket();
+            }, 1500);
+        }
+
+        function sendWsMessage(payload) {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify(payload));
+            }
+        }
+
+        function broadcastStateUpdate(extraPayload = {}) {
+            if (isApplyingRemoteState || isOverlayMode) return;
+            sendWsMessage({
+                type: 'STATE_SYNC',
+                config: {
+                    text: config.text,
+                    fontStyleMode: config.fontStyleMode,
+                    chromePreset: config.chromePreset,
+                    spinAxis: config.spinAxis,
+                    spinSpeed: config.spinSpeed,
+                    extrudeDepth: config.extrudeDepth,
+                    roughness: config.roughness,
+                    scale: config.scale,
+                    posX: config.posX,
+                    posY: config.posY,
+                    showSigilWings: config.showSigilWings,
+                    showRings: config.showRings,
+                    showStars: config.showStars,
+                    showDust: config.showDust,
+                    bgMode: config.bgMode
+                },
+                ...extraPayload
+            });
+        }
+
+        function broadcastCameraUpdate() {
+            if (isApplyingRemoteState || isOverlayMode) return;
+            if (cameraSyncThrottleTimer) return;
+            cameraSyncThrottleTimer = setTimeout(() => {
+                cameraSyncThrottleTimer = null;
+                sendWsMessage({
+                    type: 'CAMERA_SYNC',
+                    camera: {
+                        rotX: userRotationOffset.x,
+                        distance: cameraDistance
+                    }
+                });
+            }, 30);
+        }
+
+        function applyIncomingCamera(cam) {
+            if (!cam) return;
+            if (typeof cam.rotX === 'number') {
+                userRotationOffset.x = cam.rotX;
+            }
+            if (typeof cam.distance === 'number') {
+                cameraDistance = cam.distance;
+                if (camera) camera.position.z = cameraDistance;
+            }
+        }
+
+        function applyIncomingCustomFont(name, base64, rebuildNow = true) {
+            try {
+                const buffer = base64ToArrayBuffer(base64);
+                customOpenTypeFont = opentype.parse(buffer);
+                customFontName = name || 'Custom Font';
+
+                if (!isOverlayMode) {
+                    document.getElementById('uploadFontBtnText').textContent = customFontName;
+                    document.getElementById('clearCustomFontBtn').classList.remove('hidden');
+                    document.getElementById('activeFontLabel').textContent = customFontName;
+                }
+
+                if (rebuildNow) {
+                    config.fontStyleMode = 'custom';
+                    rebuild3DTextMesh();
+                }
+            } catch (err) {
+                console.error('Failed to parse synced custom font:', err);
+            }
+        }
+
+        function applyIncomingCustomFontClear() {
+            customOpenTypeFont = null;
+            customFontName = '';
+            if (!isOverlayMode) {
+                document.getElementById('customFontInput').value = '';
+                document.getElementById('uploadFontBtnText').textContent = 'Upload Font (.ttf / .otf / .woff)';
+                document.getElementById('clearCustomFontBtn').classList.add('hidden');
+            }
+            if (config.fontStyleMode === 'custom') {
+                config.fontStyleMode = 'y2k';
+                rebuild3DTextMesh();
+            }
+        }
+
+        function applyIncomingSync(payload) {
+            if (!payload || payload.type !== 'STATE_SYNC' || !payload.config) return;
+            isApplyingRemoteState = true;
+            const incoming = payload.config;
+
+            const needsTextRebuild =
+                incoming.text !== config.text ||
+                incoming.fontStyleMode !== config.fontStyleMode ||
+                incoming.extrudeDepth !== config.extrudeDepth;
+
+            // Keep overlay mode locked to transparent background
+            const preservedBg = isOverlayMode ? 'transparent' : incoming.bgMode;
+            Object.assign(config, incoming, { bgMode: preservedBg });
+
+            if (!isOverlayMode) {
+                document.getElementById('logoTextInput').value = config.text;
+                document.getElementById('spinSpeedSlider').value = config.spinSpeed;
+                document.getElementById('spinSpeedVal').textContent = `${config.spinSpeed.toFixed(1)}x`;
+                document.getElementById('depthSlider').value = config.extrudeDepth;
+                document.getElementById('depthVal').textContent = config.extrudeDepth.toFixed(2);
+                document.getElementById('roughnessSlider').value = config.roughness;
+                document.getElementById('roughnessVal').textContent = `${Math.round((1 - config.roughness) * 100)}%`;
+                document.getElementById('scaleSlider').value = config.scale;
+                document.getElementById('scaleVal').textContent = `${config.scale.toFixed(2)}x`;
+                document.getElementById('posXSlider').value = config.posX;
+                document.getElementById('posXVal').textContent = config.posX.toFixed(1);
+                document.getElementById('posYSlider').value = config.posY;
+                document.getElementById('posYVal').textContent = config.posY.toFixed(1);
+
+                document.getElementById('toggleSigilWings').checked = config.showSigilWings;
+                document.getElementById('toggleRings').checked = config.showRings;
+                document.getElementById('toggleStars').checked = config.showStars;
+                document.getElementById('toggleDust').checked = config.showDust;
+
+                setBackgroundMode(config.bgMode, false);
+            }
+
+            if (chromeMaterial) chromeMaterial.roughness = config.roughness;
+            setChromePreset(config.chromePreset, false);
+            setSpinAxis(config.spinAxis, false);
+            applyOrnamentsVisibility();
+
+            if (payload.resetCamera) {
+                resetCameraView(false);
+            }
+
+            if (needsTextRebuild) {
+                rebuild3DTextMesh();
+            }
+
+            isApplyingRemoteState = false;
+        }
+
+        // ==========================================
+        // THREE.JS SCENE & PROCEDURAL STUDIO ENV MAP
+        // ==========================================
+        function createStudioChromeEnvMap() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            // High-contrast studio softbox bands for realistic liquid chrome reflections
+            const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            grad.addColorStop(0.00, '#ffffff');
+            grad.addColorStop(0.14, '#181a24');
+            grad.addColorStop(0.28, '#f8fafc');
+            grad.addColorStop(0.45, '#090a0f');
+            grad.addColorStop(0.52, '#ffffff');
+            grad.addColorStop(0.60, '#11131c');
+            grad.addColorStop(0.78, '#cbd5e1');
+            grad.addColorStop(0.92, '#050608');
+            grad.addColorStop(1.00, '#94a3b8');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Vertical studio light strips
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+            ctx.fillRect(110, 0, 46, canvas.height);
+            ctx.fillRect(460, 0, 72, canvas.height);
+            ctx.fillRect(820, 0, 54, canvas.height);
+
+            // Subtle dark horizon accents for crisp specular edge definition
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+            ctx.fillRect(0, 218, canvas.width, 18);
+            ctx.fillRect(0, 315, canvas.width, 14);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.mapping = THREE.EquirectangularReflectionMapping;
+            return tex;
+        }
+
+        function initThreeScene() {
+            const container = document.getElementById('canvas-container');
+
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 0.15, cameraDistance);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+            renderer.setClearColor(0x000000, 0);
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.25;
+            container.appendChild(renderer.domElement);
+
+            // Environment map
+            envMapTexture = createStudioChromeEnvMap();
+            scene.environment = envMapTexture;
+
+            // Studio Three-Point + Rim Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.35);
+            scene.add(ambientLight);
+
+            keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+            keyLight.position.set(4, 6, 7);
+            scene.add(keyLight);
+
+            rimLight1 = new THREE.PointLight(0xa5b4fc, 2.6, 25);
+            rimLight1.position.set(-6, 3, -4);
+            scene.add(rimLight1);
+
+            rimLight2 = new THREE.PointLight(0x38bdf8, 2.4, 25);
+            rimLight2.position.set(6, -2, -3);
+            scene.add(rimLight2);
+
+            underLight = new THREE.DirectionalLight(0xe2e8f0, 1.1);
+            underLight.position.set(0, -6, 4);
+            scene.add(underLight);
+
+            // Liquid Chrome Materials
+            chromeMaterial = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                emissive: 0x05070a,
+                metalness: 1.0,
+                roughness: config.roughness,
+                envMap: envMapTexture,
+                envMapIntensity: 2.1
+            });
+
+            ringMaterial = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                metalness: 1.0,
+                roughness: 0.05,
+                envMap: envMapTexture,
+                envMapIntensity: 2.3
+            });
+
+            starMaterial = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                emissive: 0x334155,
+                metalness: 0.95,
+                roughness: 0.04,
+                envMap: envMapTexture,
+                envMapIntensity: 2.5
+            });
+
+            // Root Pivot Group for 360° Spin & Position
+            logoPivot = new THREE.Group();
+            scene.add(logoPivot);
+
+            buildY2KOrbitalRings();
+            buildY2KStarSparkles();
+            buildCybersigilismWings();
+            buildAmbientStarfieldDust();
+
+            applyOrnamentsVisibility();
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function onWindowResize() {
+            if (isExportingVideo) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // ==========================================
+        // FONT LOADING & 3D LOGO GEOMETRY BUILDER (100% OFFLINE)
+        // ==========================================
+        function loadFontAndBuildLogo() {
+            const loader = new THREE.FontLoader();
+            const fontUrl = '/vendor/helvetiker_bold.typeface.json';
+
+            loader.load(
+                fontUrl,
+                (font) => {
+                    loadedFont = font;
+                    rebuild3DTextMesh();
+                    hideLoader();
+                },
+                undefined,
+                (err) => {
+                    console.error('Font failed to load:', err);
+                    hideLoader();
+                }
+            );
+        }
+
+        function hideLoader() {
+            const overlay = document.getElementById('loaderOverlay');
+            if (!overlay) return;
+            overlay.classList.add('opacity-0');
+            setTimeout(() => overlay.classList.add('hidden'), 500);
+        }
+
+        // Convert an OpenType.js glyph path into Three.js Shapes for custom .ttf/.otf/.woff fonts
+        function createShapesFromOpenTypeFont(otFont, textStr, fontSize) {
+            const shapes = [];
+            let xCursor = 0;
+            const scale = fontSize / otFont.unitsPerEm;
+
+            for (let i = 0; i < textStr.length; i++) {
+                const char = textStr[i];
+                const glyph = otFont.charToGlyph(char);
+                const path = glyph.getPath(xCursor, 0, fontSize);
+                const shapePath = new THREE.ShapePath();
+
+                for (const cmd of path.commands) {
+                    if (cmd.type === 'M') {
+                        shapePath.moveTo(cmd.x, -cmd.y);
+                    } else if (cmd.type === 'L') {
+                        shapePath.lineTo(cmd.x, -cmd.y);
+                    } else if (cmd.type === 'Q') {
+                        shapePath.quadraticCurveTo(cmd.x1, -cmd.y1, cmd.x, -cmd.y);
+                    } else if (cmd.type === 'C') {
+                        shapePath.bezierCurveTo(cmd.x1, -cmd.y1, cmd.x2, -cmd.y2, cmd.x, -cmd.y);
+                    }
+                }
+
+                const charShapes = shapePath.toShapes(true);
+                shapes.push(...charShapes);
+                xCursor += (glyph.advanceWidth || otFont.unitsPerEm * 0.5) * scale;
+            }
+            return shapes;
+        }
+
+        function rebuild3DTextMesh() {
+            if (!logoPivot) return;
+
+            if (textMesh) {
+                logoPivot.remove(textMesh);
+                if (textMesh.geometry) textMesh.geometry.dispose();
+                textMesh = null;
+            }
+
+            const rawText = (config.text || 'graphix').trim() || 'graphix';
+            const displayWord = rawText;
+
+            // Adjust sizing dynamically based on word length
+            const baseSize = displayWord.length <= 7 ? 0.92 : Math.max(0.46, 6.4 / displayWord.length);
+            const bevelThickness = Math.min(0.11, config.extrudeDepth * 0.22);
+            const bevelSize = Math.min(0.065, config.extrudeDepth * 0.14);
+
+            let geometry = null;
+
+            if (config.fontStyleMode === 'custom' && customOpenTypeFont) {
+                try {
+                    const customShapes = createShapesFromOpenTypeFont(customOpenTypeFont, rawText, baseSize * 1.15);
+                    if (customShapes.length > 0) {
+                        geometry = new THREE.ExtrudeGeometry(customShapes, {
+                            depth: config.extrudeDepth,
+                            bevelEnabled: true,
+                            bevelThickness,
+                            bevelSize,
+                            bevelOffset: 0,
+                            bevelSegments: 5,
+                            curveSegments: 10
+                        });
+                    }
+                } catch (e) {
+                    console.warn('Custom font extrusion fallback:', e);
+                }
+            }
+
+            if (!geometry && loadedFont) {
+                geometry = new THREE.TextGeometry(displayWord, {
+                    font: loadedFont,
+                    size: baseSize,
+                    height: config.extrudeDepth,
+                    curveSegments: 12,
+                    bevelEnabled: true,
+                    bevelThickness,
+                    bevelSize,
+                    bevelOffset: 0,
+                    bevelSegments: 6
+                });
+            }
+
+            if (!geometry) return;
+
+            geometry.computeBoundingBox();
+            const bbox = geometry.boundingBox;
+            const centerX = 0.5 * (bbox.max.x + bbox.min.x);
+            const centerY = 0.5 * (bbox.max.y + bbox.min.y);
+            const centerZ = 0.5 * (bbox.max.z + bbox.min.z);
+            geometry.translate(-centerX, -centerY, -centerZ);
+
+            // Apply style-specific vertex deformation (Y2K Wide Slant vs Cybersigilism Thorns vs Neo-Tribal)
+            const posAttr = geometry.attributes.position;
+            const widthSpan = Math.max(0.1, bbox.max.x - bbox.min.x);
+            const heightSpan = Math.max(0.1, bbox.max.y - bbox.min.y);
+
+            for (let i = 0; i < posAttr.count; i++) {
+                let x = posAttr.getX(i);
+                let y = posAttr.getY(i);
+                let z = posAttr.getZ(i);
+
+                if (config.fontStyleMode === 'y2k') {
+                    // Classic Y2K wide proportions + italic cyber slant + subtle arch
+                    x = x * 1.18 + y * 0.16;
+                    y = y * 0.94 - Math.pow(x / (widthSpan * 0.7), 2) * 0.08;
+                } else if (config.fontStyleMode === 'cybersigilism') {
+                    // Condensed gothic proportions + sweeping organic sigil barbs at top/bottom tips
+                    const normY = y / (heightSpan * 0.5);
+                    const thornFactor = Math.pow(Math.abs(normY), 2.4);
+                    const hookWave = Math.sin(x * 3.8 + normY * 2.2) * 0.14 * thornFactor;
+                    x = x * 0.88 + hookWave + (normY > 0 ? thornFactor * 0.12 : -thornFactor * 0.12);
+                    y = y * 1.24 + Math.sign(y) * thornFactor * 0.16;
+                } else if (config.fontStyleMode === 'neotribal') {
+                    // Razor-thin vertical spike stretching
+                    const normY = y / (heightSpan * 0.5);
+                    const spike = Math.pow(Math.abs(normY), 2.0);
+                    x = x * 0.76 * (1 - spike * 0.22);
+                    y = y * 1.38;
+                }
+
+                posAttr.setXYZ(i, x, y, z);
+            }
+
+            geometry.computeVertexNormals();
+
+            textMesh = new THREE.Mesh(geometry, chromeMaterial);
+            logoPivot.add(textMesh);
+        }
+
+        // ==========================================
+        // Y2K ORNAMENTAL RINGS, SPARKLES & SIGIL WINGS
+        // ==========================================
+        function buildY2KOrbitalRings() {
+            orbitalGroup = new THREE.Group();
+
+            const ring1Geo = new THREE.TorusGeometry(2.85, 0.032, 16, 120);
+            const ring1 = new THREE.Mesh(ring1Geo, ringMaterial);
+            ring1.rotation.set(Math.PI * 0.42, 0.22, -0.25);
+            ring1.scale.set(1.25, 0.82, 1.0);
+            orbitalGroup.add(ring1);
+
+            const ring2Geo = new THREE.TorusGeometry(2.45, 0.018, 12, 100);
+            const ring2 = new THREE.Mesh(ring2Geo, ringMaterial);
+            ring2.rotation.set(-Math.PI * 0.36, -0.28, 0.35);
+            ring2.scale.set(1.32, 0.74, 1.0);
+            orbitalGroup.add(ring2);
+
+            logoPivot.add(orbitalGroup);
+        }
+
+        function createFourPointStarMesh(size = 0.22) {
+            const shape = new THREE.Shape();
+            const inner = size * 0.22;
+            shape.moveTo(0, size);
+            shape.quadraticCurveTo(inner, inner, size, 0);
+            shape.quadraticCurveTo(inner, -inner, 0, -size);
+            shape.quadraticCurveTo(-inner, -inner, -size, 0);
+            shape.quadraticCurveTo(-inner, inner, 0, size);
+
+            const geo = new THREE.ExtrudeGeometry(shape, {
+                depth: 0.04,
+                bevelEnabled: true,
+                bevelThickness: 0.015,
+                bevelSize: 0.015,
+                bevelSegments: 3
+            });
+            geo.center();
+            return new THREE.Mesh(geo, starMaterial);
+        }
+
+        function buildY2KStarSparkles() {
+            starsGroup = new THREE.Group();
+            const starPlacements = [
+                { pos: [-2.85, 1.05, 0.45], scale: 1.15 },
+                { pos: [2.95, -0.95, 0.45], scale: 1.05 },
+                { pos: [2.35, 1.25, -0.35], scale: 0.75 },
+                { pos: [-2.45, -1.15, -0.35], scale: 0.8 },
+                { pos: [0.0, 1.48, 0.3], scale: 0.65 }
+            ];
+
+            starPlacements.forEach((item, idx) => {
+                const star = createFourPointStarMesh(0.24 * item.scale);
+                star.position.set(...item.pos);
+                star.userData = { baseScale: 1, phase: idx * 1.3 };
+                starsGroup.add(star);
+            });
+
+            logoPivot.add(starsGroup);
+        }
+
+        function buildCybersigilismWings() {
+            sigilGroup = new THREE.Group();
+            sigilGroup.visible = config.showSigilWings;
+
+            // Symmetrical bio-mechanical thorn tendrils
+            const wingCurves = [
+                [
+                    new THREE.Vector3(1.8, 0.1, 0),
+                    new THREE.Vector3(2.8, 0.55, 0.15),
+                    new THREE.Vector3(3.75, 1.25, -0.1),
+                    new THREE.Vector3(4.35, 0.65, -0.2),
+                    new THREE.Vector3(3.4, 0.25, 0.05)
+                ],
+                [
+                    new THREE.Vector3(2.0, -0.15, 0),
+                    new THREE.Vector3(3.1, -0.45, 0.12),
+                    new THREE.Vector3(4.1, -1.05, -0.15),
+                    new THREE.Vector3(3.3, -1.35, 0.05)
+                ],
+                [
+                    new THREE.Vector3(1.4, 0.55, -0.1),
+                    new THREE.Vector3(2.1, 1.35, 0.1),
+                    new THREE.Vector3(1.65, 1.85, -0.05)
+                ]
+            ];
+
+            [-1, 1].forEach((dir) => {
+                wingCurves.forEach((pts) => {
+                    const mirroredPts = pts.map(p => new THREE.Vector3(p.x * dir, p.y, p.z));
+                    const curve = new THREE.CatmullRomCurve3(mirroredPts);
+                    const tubeGeo = new THREE.TubeGeometry(curve, 48, 0.035, 8, false);
+
+                    // Taper ends into sharp needle points
+                    const pos = tubeGeo.attributes.position;
+                    for (let i = 0; i < pos.count; i++) {
+                        const ringIdx = Math.floor(i / 9);
+                        const t = ringIdx / 48;
+                        const taper = Math.sin(t * Math.PI);
+                        const centerPt = curve.getPointAt(Math.min(1, Math.max(0, t)));
+                        const vx = pos.getX(i) - centerPt.x;
+                        const vy = pos.getY(i) - centerPt.y;
+                        const vz = pos.getZ(i) - centerPt.z;
+                        pos.setXYZ(
+                            i,
+                            centerPt.x + vx * (0.15 + taper * 1.15),
+                            centerPt.y + vy * (0.15 + taper * 1.15),
+                            centerPt.z + vz * (0.15 + taper * 1.15)
+                        );
+                    }
+                    tubeGeo.computeVertexNormals();
+
+                    const tendrilMesh = new THREE.Mesh(tubeGeo, chromeMaterial);
+                    sigilGroup.add(tendrilMesh);
+                });
+            });
+
+            logoPivot.add(sigilGroup);
+        }
+
+        function buildAmbientStarfieldDust() {
+            const count = 160;
+            const positions = new Float32Array(count * 3);
+
+            for (let i = 0; i < count; i++) {
+                positions[i * 3] = (Math.random() - 0.5) * 18;
+                positions[i * 3 + 1] = (Math.random() - 0.5) * 12;
+                positions[i * 3 + 2] = (Math.random() - 0.5) * 12 - 2;
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+            const mat = new THREE.PointsMaterial({
+                color: 0xffffff,
+                size: 0.045,
+                transparent: true,
+                opacity: 0.55
+            });
+
+            dustParticles = new THREE.Points(geo, mat);
+            scene.add(dustParticles);
+        }
+
+        // ==========================================
+        // ANIMATION LOOP
+        // ==========================================
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+            const elapsed = clock.getElapsedTime();
+
+            // Animated iridescent tint for Holo Prism preset
+            if (config.chromePreset === 'holo' && chromeMaterial) {
+                const hue = (elapsed * 0.14) % 1;
+                chromeMaterial.color.setHSL(hue, 0.55, 0.84);
+                if (rimLight1) rimLight1.color.setHSL((hue + 0.33) % 1, 0.85, 0.6);
+                if (rimLight2) rimLight2.color.setHSL((hue + 0.66) % 1, 0.85, 0.6);
+            }
+
+            if (logoPivot) {
+                logoPivot.scale.setScalar(config.scale);
+                logoPivot.position.set(config.posX, config.posY, 0);
+
+                const activeSpinSpeed = isExportingVideo ? exportLoopState.spinVel : config.spinSpeed;
+                const loopElapsed = isExportingVideo
+                    ? ((performance.now() - exportLoopState.startTime) / 1000)
+                    : elapsed;
+                const loopCycle = isExportingVideo
+                    ? (loopElapsed / exportLoopState.duration) * Math.PI * 2
+                    : null;
+
+                if (config.spinAxis === 'turntable') {
+                    logoPivot.rotation.y += delta * activeSpinSpeed;
+                    const wobbleX = loopCycle !== null ? Math.sin(loopCycle) * 0.04 : Math.sin(elapsed * 1.4) * 0.04;
+                    const wobbleZ = loopCycle !== null ? Math.cos(loopCycle) * 0.03 : Math.cos(elapsed * 1.1) * 0.03;
+                    logoPivot.rotation.x = THREE.MathUtils.lerp(
+                        logoPivot.rotation.x,
+                        userRotationOffset.x + wobbleX,
+                        isExportingVideo ? 0.25 : 0.08
+                    );
+                    logoPivot.rotation.z = THREE.MathUtils.lerp(
+                        logoPivot.rotation.z,
+                        wobbleZ,
+                        isExportingVideo ? 0.25 : 0.08
+                    );
+                } else if (config.spinAxis === 'wobble') {
+                    logoPivot.rotation.y += delta * activeSpinSpeed;
+                    logoPivot.rotation.x = userRotationOffset.x + (loopCycle !== null ? Math.sin(loopCycle * 2) * 0.24 : Math.sin(elapsed * 2.1) * 0.24);
+                    logoPivot.rotation.z = loopCycle !== null ? Math.cos(loopCycle * 2) * 0.16 : Math.cos(elapsed * 1.7) * 0.16;
+                } else if (config.spinAxis === 'tumble') {
+                    logoPivot.rotation.y += delta * activeSpinSpeed;
+                    logoPivot.rotation.x += delta * activeSpinSpeed * 0.5;
+                    logoPivot.rotation.z += delta * activeSpinSpeed * 0.25;
+                }
+            }
+
+            if (orbitalGroup && orbitalGroup.visible) {
+                orbitalGroup.rotation.z += delta * 0.35;
+            }
+
+            if (starsGroup && starsGroup.visible) {
+                starsGroup.children.forEach((star) => {
+                    const pulse = 0.82 + Math.sin(elapsed * 3.4 + star.userData.phase) * 0.28;
+                    star.scale.setScalar(pulse);
+                    star.rotation.z = Math.sin(elapsed * 1.8 + star.userData.phase) * 0.22;
+                });
+            }
+
+            if (dustParticles && dustParticles.visible) {
+                dustParticles.rotation.y = elapsed * 0.04;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // ==========================================
+        // CANVAS MOUSE / TOUCH ORBIT & ZOOM
+        // ==========================================
+        function setupCanvasInteraction() {
+            const container = document.getElementById('canvas-container');
+
+            container.addEventListener('pointerdown', (e) => {
+                isDragging = true;
+                prevPointer = { x: e.clientX, y: e.clientY };
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!isDragging || !logoPivot) return;
+                const dx = e.clientX - prevPointer.x;
+                const dy = e.clientY - prevPointer.y;
+                prevPointer = { x: e.clientX, y: e.clientY };
+
+                logoPivot.rotation.y += dx * 0.008;
+                userRotationOffset.x = THREE.MathUtils.clamp(userRotationOffset.x + dy * 0.006, -0.85, 0.85);
+                broadcastCameraUpdate();
+            });
+
+            window.addEventListener('pointerup', () => {
+                isDragging = false;
+            });
+
+            container.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                cameraDistance = THREE.MathUtils.clamp(cameraDistance + e.deltaY * 0.004, 3.5, 13.0);
+                camera.position.z = cameraDistance;
+                broadcastCameraUpdate();
+            }, { passive: false });
+        }
+
+        // ==========================================
+        // UI CONTROL HANDLERS
+        // ==========================================
+        function setupUIListeners() {
+            document.getElementById('logoTextInput').addEventListener('input', (e) => {
+                config.text = e.target.value;
+                rebuild3DTextMesh();
+                broadcastStateUpdate();
+            });
+
+            document.getElementById('spinSpeedSlider').addEventListener('input', (e) => {
+                config.spinSpeed = parseFloat(e.target.value);
+                document.getElementById('spinSpeedVal').textContent = `${config.spinSpeed.toFixed(1)}x`;
+                broadcastStateUpdate();
+            });
+
+            document.getElementById('depthSlider').addEventListener('input', (e) => {
+                config.extrudeDepth = parseFloat(e.target.value);
+                document.getElementById('depthVal').textContent = config.extrudeDepth.toFixed(2);
+                rebuild3DTextMesh();
+                broadcastStateUpdate();
+            });
+
+            document.getElementById('roughnessSlider').addEventListener('input', (e) => {
+                config.roughness = parseFloat(e.target.value);
+                const polishPct = Math.round((1 - config.roughness) * 100);
+                document.getElementById('roughnessVal').textContent = `${polishPct}%`;
+                if (chromeMaterial) chromeMaterial.roughness = config.roughness;
+                broadcastStateUpdate();
+            });
+
+            document.getElementById('scaleSlider').addEventListener('input', (e) => {
+                config.scale = parseFloat(e.target.value);
+                document.getElementById('scaleVal').textContent = `${config.scale.toFixed(2)}x`;
+                broadcastStateUpdate();
+            });
+
+            document.getElementById('posXSlider').addEventListener('input', (e) => {
+                config.posX = parseFloat(e.target.value);
+                document.getElementById('posXVal').textContent = config.posX.toFixed(1);
+                broadcastStateUpdate();
+            });
+
+            document.getElementById('posYSlider').addEventListener('input', (e) => {
+                config.posY = parseFloat(e.target.value);
+                document.getElementById('posYVal').textContent = config.posY.toFixed(1);
+                broadcastStateUpdate();
+            });
+
+            window.addEventListener('keydown', (e) => {
+                if (document.activeElement.tagName === 'INPUT') return;
+                if (e.key.toLowerCase() === 'h' && !isOverlayMode) {
+                    toggleCleanView(!config.cleanView);
+                }
+            });
+        }
+
+        function setScreenPosition(x, y) {
+            config.posX = x;
+            config.posY = y;
+            document.getElementById('posXSlider').value = x;
+            document.getElementById('posXVal').textContent = x.toFixed(1);
+            document.getElementById('posYSlider').value = y;
+            document.getElementById('posYVal').textContent = y.toFixed(1);
+            broadcastStateUpdate();
+        }
+
+        function resetCameraView(shouldBroadcast = true) {
+            userRotationOffset = { x: 0.08, y: 0 };
+            cameraDistance = 7.2;
+            camera.position.z = cameraDistance;
+            if (shouldBroadcast) broadcastStateUpdate({ resetCamera: true });
+        }
+
+        function setChromePreset(presetKey, shouldBroadcast = true) {
+            const preset = chromePresets[presetKey];
+            if (!preset) return;
+            config.chromePreset = presetKey;
+
+            if (chromeMaterial) {
+                chromeMaterial.color.setHex(preset.color);
+                chromeMaterial.emissive.setHex(preset.emissive);
+            }
+            if (ringMaterial) ringMaterial.color.setHex(preset.color);
+            if (starMaterial) starMaterial.color.setHex(preset.color);
+
+            if (keyLight) keyLight.color.setHex(preset.keyColor);
+            if (rimLight1) rimLight1.color.setHex(preset.rim1);
+            if (rimLight2) rimLight2.color.setHex(preset.rim2);
+            if (underLight) underLight.color.setHex(preset.under);
+
+            if (!isOverlayMode) {
+                document.querySelectorAll('.chrome-btn').forEach(btn => {
+                    if (btn.dataset.chrome === presetKey) {
+                        btn.classList.add('bg-white/15', 'border-white', 'text-white');
+                        btn.classList.remove('bg-white/5', 'border-white/10', 'text-zinc-300');
+                    } else {
+                        btn.classList.remove('bg-white/15', 'border-white', 'text-white');
+                        btn.classList.add('bg-white/5', 'border-white/10', 'text-zinc-300');
+                    }
+                });
+            }
+            if (shouldBroadcast) broadcastStateUpdate();
+        }
+
+        function setSpinAxis(axis, shouldBroadcast = true) {
+            config.spinAxis = axis;
+            if (!isOverlayMode) {
+                document.querySelectorAll('.axis-btn').forEach(btn => {
+                    if (btn.dataset.axis === axis) {
+                        btn.classList.add('bg-white/15', 'border-white', 'text-white');
+                        btn.classList.remove('bg-white/5', 'border-white/10', 'text-zinc-300');
+                    } else {
+                        btn.classList.remove('bg-white/15', 'border-white', 'text-white');
+                        btn.classList.add('bg-white/5', 'border-white/10', 'text-zinc-300');
+                    }
+                });
+            }
+            if (shouldBroadcast) broadcastStateUpdate();
+        }
+
+        function setBackgroundMode(mode, shouldBroadcast = true) {
+            if (isOverlayMode) return;
+            config.bgMode = mode;
+            document.body.classList.remove('bg-oled', 'bg-transparent', 'bg-chroma', 'bg-cybergrid');
+            document.body.classList.add(`bg-${mode}`);
+
+            applyOrnamentsVisibility();
+
+            document.querySelectorAll('.bg-btn').forEach(btn => {
+                if (btn.dataset.bg === mode) {
+                    btn.classList.add('ring-2', 'ring-white/70');
+                } else {
+                    btn.classList.remove('ring-2', 'ring-white/70');
+                }
+            });
+            if (shouldBroadcast) broadcastStateUpdate();
+        }
+
+        function applyOrnamentsVisibility() {
+            if (sigilGroup) sigilGroup.visible = config.showSigilWings;
+            if (orbitalGroup) orbitalGroup.visible = config.showRings;
+            if (starsGroup) starsGroup.visible = config.showStars;
+            if (dustParticles) {
+                dustParticles.visible = config.showDust && config.bgMode !== 'transparent' && config.bgMode !== 'chroma';
+            }
+        }
+
+        function toggleOrnaments(shouldBroadcast = true) {
+            if (!isOverlayMode) {
+                config.showSigilWings = document.getElementById('toggleSigilWings').checked;
+                config.showRings = document.getElementById('toggleRings').checked;
+                config.showStars = document.getElementById('toggleStars').checked;
+                config.showDust = document.getElementById('toggleDust').checked;
+            }
+
+            applyOrnamentsVisibility();
+            if (shouldBroadcast) broadcastStateUpdate();
+        }
+
+        function setFontStyleMode(mode) {
+            config.fontStyleMode = mode;
+
+            if (!isOverlayMode) {
+                document.querySelectorAll('.fontstyle-btn').forEach(btn => {
+                    if (btn.dataset.fontstyle === mode) {
+                        btn.classList.add('bg-white/15', 'border-white', 'text-white');
+                        btn.classList.remove('bg-white/5', 'border-white/10', 'text-zinc-300');
+                    } else {
+                        btn.classList.remove('bg-white/15', 'border-white', 'text-white');
+                        btn.classList.add('bg-white/5', 'border-white/10', 'text-zinc-300');
+                    }
+                });
+
+                const sigilCheckbox = document.getElementById('toggleSigilWings');
+                const ringsCheckbox = document.getElementById('toggleRings');
+
+                if (mode === 'cybersigilism' || mode === 'neotribal') {
+                    sigilCheckbox.checked = true;
+                    ringsCheckbox.checked = false;
+                    document.getElementById('activeFontLabel').textContent =
+                        mode === 'cybersigilism' ? 'Cybersigilism' : 'Neo-Tribal';
+                } else if (mode === 'y2k') {
+                    sigilCheckbox.checked = false;
+                    ringsCheckbox.checked = true;
+                    document.getElementById('activeFontLabel').textContent = 'Y2K Wide';
+                } else if (mode === 'custom') {
+                    document.getElementById('activeFontLabel').textContent = customFontName || 'Custom Font';
+                }
+            }
+
+            toggleOrnaments(false);
+            rebuild3DTextMesh();
+            broadcastStateUpdate();
+        }
+
+        function handleCustomFontUpload(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    const arrayBuffer = e.target.result;
+                    const parsedFont = opentype.parse(arrayBuffer);
+                    customOpenTypeFont = parsedFont;
+                    customFontName = file.name.replace(/\.[^/.]+$/, '');
+                    document.getElementById('uploadFontBtnText').textContent = customFontName;
+                    document.getElementById('clearCustomFontBtn').classList.remove('hidden');
+
+                    // Sync custom font binary to OBS overlay via WebSocket
+                    const base64 = arrayBufferToBase64(arrayBuffer);
+                    sendWsMessage({
+                        type: 'CUSTOM_FONT_UPLOAD',
+                        name: customFontName,
+                        base64
+                    });
+
+                    setFontStyleMode('custom');
+                    showToast(`Loaded & synced custom 3D font: ${customFontName}`);
+                } catch (err) {
+                    console.error('Font parse error:', err);
+                    showToast('Could not parse font file. Try a valid .ttf, .otf, or .woff file.');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function clearCustomFont() {
+            customOpenTypeFont = null;
+            customFontName = '';
+            document.getElementById('customFontInput').value = '';
+            document.getElementById('uploadFontBtnText').textContent = 'Upload Font (.ttf / .otf / .woff)';
+            document.getElementById('clearCustomFontBtn').classList.add('hidden');
+            sendWsMessage({ type: 'CUSTOM_FONT_CLEAR' });
+            setFontStyleMode('y2k');
+        }
+
+        function toggleControlPanel() {
+            config.panelOpen = !config.panelOpen;
+            const panel = document.getElementById('controlPanel');
+            const label = document.getElementById('togglePanelLabel');
+
+            if (config.panelOpen) {
+                panel.classList.remove('opacity-0', 'pointer-events-none', 'translate-x-8');
+                label.textContent = 'Hide Panel';
+            } else {
+                panel.classList.add('opacity-0', 'pointer-events-none', 'translate-x-8');
+                label.textContent = 'Controls';
+            }
+        }
+
+        function toggleCleanView(enable) {
+            if (isOverlayMode) return;
+            config.cleanView = typeof enable === 'boolean' ? enable : !config.cleanView;
+            const badge = document.getElementById('topBadge');
+            const actions = document.getElementById('topActions');
+            const panel = document.getElementById('controlPanel');
+            const restoreBtn = document.getElementById('restoreUiBtn');
+
+            if (config.cleanView) {
+                badge.classList.add('opacity-0', 'pointer-events-none', '-translate-y-4');
+                actions.classList.add('opacity-0', 'pointer-events-none', '-translate-y-4');
+                panel.classList.add('opacity-0', 'pointer-events-none', 'translate-x-8');
+                restoreBtn.classList.remove('hidden');
+                showToast('Clean View active — Press H or hover top-right to restore controls');
+            } else {
+                badge.classList.remove('opacity-0', 'pointer-events-none', '-translate-y-4');
+                actions.classList.remove('opacity-0', 'pointer-events-none', '-translate-y-4');
+                if (config.panelOpen) {
+                    panel.classList.remove('opacity-0', 'pointer-events-none', 'translate-x-8');
+                }
+                restoreBtn.classList.add('hidden');
+            }
+        }
+
+        let toastTimer;
+        function showToast(msg) {
+            if (isOverlayMode) return;
+            const toast = document.getElementById('toastBanner');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0', 'translate-y-2');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+            }, 3500);
+        }
+
+        // ==========================================
+        // PANEL TAB SWITCHER (STUDIO CONTROLS / OBS & HELP GUIDE)
+        // ==========================================
+        function switchPanelTab(tabName) {
+            const studioPanel = document.getElementById('tabStudioControls');
+            const helpPanel = document.getElementById('tabHelpGuide');
+            const studioBtn = document.getElementById('tabBtnStudio');
+            const helpBtn = document.getElementById('tabBtnHelp');
+
+            if (tabName === 'help') {
+                studioPanel.classList.add('hidden');
+                helpPanel.classList.remove('hidden');
+                helpBtn.className = 'py-2 px-3 rounded-xl bg-white text-black text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1.5';
+                studioBtn.className = 'py-2 px-3 rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1.5';
+            } else {
+                helpPanel.classList.add('hidden');
+                studioPanel.classList.remove('hidden');
+                studioBtn.className = 'py-2 px-3 rounded-xl bg-white text-black text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1.5';
+                helpBtn.className = 'py-2 px-3 rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1.5';
+            }
+        }
+
+        // ==========================================
+        // PS5 & VIDEO LOOP EXPORTER (1080P / 4K 60FPS -> H.264 MP4)
+        // ==========================================
+        function setExportResolution(res) {
+            if (isExportingVideo) return;
+            exportConfig.resolution = res;
+            document.querySelectorAll('.export-res-btn').forEach(btn => {
+                if (btn.dataset.exportRes === res) {
+                    btn.classList.add('bg-white/15', 'border-white', 'text-white');
+                    btn.classList.remove('bg-white/5', 'border-white/10', 'text-zinc-300');
+                } else {
+                    btn.classList.remove('bg-white/15', 'border-white', 'text-white');
+                    btn.classList.add('bg-white/5', 'border-white/10', 'text-zinc-300');
+                }
+            });
+        }
+
+        function setExportDuration(seconds) {
+            if (isExportingVideo) return;
+            exportConfig.duration = seconds;
+            document.querySelectorAll('.export-dur-btn').forEach(btn => {
+                if (Number(btn.dataset.exportDur) === seconds) {
+                    btn.classList.add('bg-white/15', 'border-white', 'text-white');
+                    btn.classList.remove('bg-white/5', 'border-white/10', 'text-zinc-300');
+                } else {
+                    btn.classList.remove('bg-white/15', 'border-white', 'text-white');
+                    btn.classList.add('bg-white/5', 'border-white/10', 'text-zinc-300');
+                }
+            });
+        }
+
+        function setExportBackground(bgMode) {
+            if (isExportingVideo) return;
+            exportConfig.bgMode = bgMode;
+            document.querySelectorAll('.export-bg-btn').forEach(btn => {
+                if (btn.dataset.exportBg === bgMode) {
+                    btn.classList.add('bg-white/15', 'border-white', 'text-white');
+                    btn.classList.remove('bg-white/5', 'border-white/10', 'text-zinc-300');
+                } else {
+                    btn.classList.remove('bg-white/15', 'border-white', 'text-white');
+                    btn.classList.add('bg-white/5', 'border-white/10', 'text-zinc-300');
+                }
+            });
+        }
+
+        function updateExportProgressUI(visible, text, percent) {
+            const container = document.getElementById('exportProgressContainer');
+            const label = document.getElementById('exportProgressText');
+            const pctEl = document.getElementById('exportProgressPct');
+            const bar = document.getElementById('exportProgressBar');
+
+            if (!visible) {
+                container.classList.add('hidden');
+                return;
+            }
+            container.classList.remove('hidden');
+            const clamped = Math.min(100, Math.max(0, Math.round(percent)));
+            label.textContent = text;
+            pctEl.textContent = `${clamped}%`;
+            bar.style.width = `${clamped}%`;
+        }
+
+        function createExportBackgroundTexture(bgMode, width, height) {
+            const bgCanvas = document.createElement('canvas');
+            bgCanvas.width = width;
+            bgCanvas.height = height;
+            const ctx = bgCanvas.getContext('2d');
+
+            if (bgMode === 'cybergrid') {
+                ctx.fillStyle = '#050508';
+                ctx.fillRect(0, 0, width, height);
+
+                const radial = ctx.createRadialGradient(
+                    width * 0.5, height * 0.5, 0,
+                    width * 0.5, height * 0.5, Math.max(width, height) * 0.65
+                );
+                radial.addColorStop(0, 'rgba(99, 102, 241, 0.22)');
+                radial.addColorStop(0.7, 'rgba(0, 0, 0, 0.92)');
+                radial.addColorStop(1, '#000000');
+                ctx.fillStyle = radial;
+                ctx.fillRect(0, 0, width, height);
+
+                const gridStep = Math.round(44 * (width / 1920));
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.065)';
+                ctx.lineWidth = Math.max(1, Math.round(width / 1920));
+                ctx.beginPath();
+                for (let x = 0; x <= width; x += gridStep) {
+                    ctx.moveTo(x, 0);
+                    ctx.lineTo(x, height);
+                }
+                for (let y = 0; y <= height; y += gridStep) {
+                    ctx.moveTo(0, y);
+                    ctx.lineTo(width, y);
+                }
+                ctx.stroke();
+            } else {
+                // OLED Black radial studio vignette
+                const radial = ctx.createRadialGradient(
+                    width * 0.5, height * 0.5, 0,
+                    width * 0.5, height * 0.5, Math.max(width, height) * 0.65
+                );
+                radial.addColorStop(0, '#11131a');
+                radial.addColorStop(0.75, '#000000');
+                radial.addColorStop(1, '#000000');
+                ctx.fillStyle = radial;
+                ctx.fillRect(0, 0, width, height);
+            }
+
+            const texture = new THREE.CanvasTexture(bgCanvas);
+            texture.minFilter = THREE.LinearFilter;
+            texture.magFilter = THREE.LinearFilter;
+            return texture;
+        }
+
+        function pickSupportedVideoMimeType() {
+            const candidates = [
+                'video/webm;codecs=vp9',
+                'video/webm;codecs=vp8',
+                'video/webm'
+            ];
+            for (const mime of candidates) {
+                if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mime)) {
+                    return mime;
+                }
+            }
+            return '';
+        }
+
+        async function startVideoLoopExport() {
+            if (isExportingVideo || isOverlayMode) return;
+            if (!renderer || !scene || !camera) {
+                showToast('3D scene is still initializing.');
+                return;
+            }
+
+            const width = exportConfig.resolution === '4k' ? 3840 : 1920;
+            const height = exportConfig.resolution === '4k' ? 2160 : 1080;
+            const durationSec = exportConfig.duration;
+            const bgMode = exportConfig.bgMode;
+            const hasElectronExport = Boolean(window.electronAPI && window.electronAPI.startVideoExport);
+
+            const exportBtn = document.getElementById('exportLoopBtn');
+            const exportBtnLabel = document.getElementById('exportLoopBtnLabel');
+            exportBtn.disabled = true;
+            exportBtnLabel.textContent = `Rendering ${exportConfig.resolution.toUpperCase()} (${durationSec}s)...`;
+            updateExportProgressUI(true, `Recording ${width}×${height} @ 60fps...`, 0);
+
+            // Save current viewport state to restore cleanly after export
+            const prevPixelRatio = renderer.getPixelRatio();
+            const prevDustVisible = dustParticles ? dustParticles.visible : false;
+            const prevBg = scene.background;
+            let exportBgTexture = null;
+            let unsubscribeTranscode = null;
+            let recordInterval = null;
+
+            try {
+                // 1. Initialize Electron streaming file writer (or fallback blob buffer)
+                const fallbackChunks = [];
+                if (hasElectronExport) {
+                    await window.electronAPI.startVideoExport();
+                }
+
+                // 2. Configure clean opaque offscreen-resolution WebGL buffer (no HUD/UI in canvas)
+                exportBgTexture = createExportBackgroundTexture(bgMode, width, height);
+                scene.background = exportBgTexture;
+                renderer.setClearColor(0x000000, 1);
+                renderer.setPixelRatio(1);
+                renderer.setSize(width, height, false);
+                camera.aspect = width / height;
+                camera.updateProjectionMatrix();
+
+                if (dustParticles) {
+                    dustParticles.visible = config.showDust;
+                }
+
+                // 3. Snap angular velocity for a seamless full-spin loop
+                const dir = config.spinSpeed < 0 ? -1 : 1;
+                let fullSpins = 0;
+                if (config.spinSpeed !== 0) {
+                    if (durationSec === 6) {
+                        fullSpins = 1 * dir;
+                    } else {
+                        const approx = Math.max(1, Math.round((Math.abs(config.spinSpeed) * durationSec) / (Math.PI * 2)));
+                        fullSpins = approx * dir;
+                    }
+                }
+                exportLoopState = {
+                    spinVel: (fullSpins * Math.PI * 2) / durationSec,
+                    startTime: performance.now(),
+                    duration: durationSec
+                };
+                isExportingVideo = true;
+
+                // Render one frame immediately at target resolution before starting stream
+                renderer.render(scene, camera);
+
+                // 4. Capture 60fps stream directly from the WebGL canvas (100% UI-free)
+                const stream = renderer.domElement.captureStream(60);
+                const mimeType = pickSupportedVideoMimeType();
+                const bitrate = exportConfig.resolution === '4k' ? 32000000 : 14000000;
+                const recorderOptions = mimeType
+                    ? { mimeType, videoBitsPerSecond: bitrate }
+                    : { videoBitsPerSecond: bitrate };
+
+                const mediaRecorder = new MediaRecorder(stream, recorderOptions);
+                let chunkWriteChain = Promise.resolve();
+
+                mediaRecorder.ondataavailable = (event) => {
+                    if (event.data && event.data.size > 0) {
+                        if (hasElectronExport) {
+                            chunkWriteChain = chunkWriteChain.then(async () => {
+                                const arrBuf = await event.data.arrayBuffer();
+                                await window.electronAPI.writeVideoChunk(arrBuf);
+                            });
+                        } else {
+                            fallbackChunks.push(event.data);
+                        }
+                    }
+                };
+
+                const recordingDonePromise = new Promise((resolve, reject) => {
+                    mediaRecorder.onstop = () => resolve();
+                    mediaRecorder.onerror = (ev) => reject(ev.error || new Error('MediaRecorder error'));
+                });
+
+                mediaRecorder.start(400);
+
+                // Live recording progress bar (0% -> 70%)
+                const startMs = performance.now();
+                const totalMs = durationSec * 1000;
+                recordInterval = setInterval(() => {
+                    const elapsedMs = performance.now() - startMs;
+                    const frac = Math.min(1, elapsedMs / totalMs);
+                    const pct = frac * 70;
+                    const remSec = Math.max(0, Math.ceil((totalMs - elapsedMs) / 1000));
+                    updateExportProgressUI(
+                        true,
+                        `Recording ${exportConfig.resolution.toUpperCase()} 60fps (${remSec}s left)...`,
+                        pct
+                    );
+                }, 100);
+
+                await new Promise((resolve) => setTimeout(resolve, totalMs));
+                clearInterval(recordInterval);
+                recordInterval = null;
+
+                if (mediaRecorder.state !== 'inactive') {
+                    mediaRecorder.stop();
+                }
+
+                await recordingDonePromise;
+                await chunkWriteChain;
+
+                // Stop capture tracks
+                stream.getTracks().forEach((t) => t.stop());
+
+                // 5. Restore normal interactive viewport immediately
+                isExportingVideo = false;
+                scene.background = prevBg;
+                if (exportBgTexture) {
+                    exportBgTexture.dispose();
+                    exportBgTexture = null;
+                }
+                renderer.setClearColor(0x000000, 0);
+                renderer.setPixelRatio(prevPixelRatio);
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                if (dustParticles) {
+                    dustParticles.visible = prevDustVisible;
+                }
+
+                // 6. Transcode to PS5-ready H.264 MP4 via Electron FFmpeg + Save As dialog
+                const safeWord = (config.text || 'graphix').trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'graphix';
+                const defaultName = `${safeWord}_graphix_${exportConfig.resolution}_${durationSec}s_PS5`;
+
+                if (hasElectronExport) {
+                    exportBtnLabel.textContent = 'Converting to PS5 MP4...';
+                    updateExportProgressUI(true, 'Choose save location & transcode to H.264 MP4...', 72);
+
+                    if (window.electronAPI.onTranscodeProgress) {
+                        unsubscribeTranscode = window.electronAPI.onTranscodeProgress(({ percent }) => {
+                            const mapped = 70 + (percent * 0.30);
+                            updateExportProgressUI(true, `Transcoding PS5 H.264 MP4 (${percent}%)...`, mapped);
+                        });
+                    }
+
+                    const result = await window.electronAPI.finishVideoExport({
+                        defaultName,
+                        durationSeconds: durationSec,
+                        width,
+                        height
+                    });
+
+                    if (result.canceled) {
+                        showToast('Video export canceled.');
+                    } else if (result.ok) {
+                        const mb = (result.sizeBytes / (1024 * 1024)).toFixed(1);
+                        updateExportProgressUI(true, `Saved PS5 MP4 (${mb} MB)!`, 100);
+                        showToast(`Exported PS5-ready MP4 (${mb} MB)!`);
+                    } else {
+                        throw new Error(result.error || 'MP4 conversion failed');
+                    }
+                } else {
+                    // Browser fallback if opened outside Electron
+                    const blob = new Blob(fallbackChunks, { type: 'video/webm' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${defaultName}.webm`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    updateExportProgressUI(true, 'Downloaded WebM loop!', 100);
+                    showToast('Downloaded WebM video loop.');
+                }
+            } catch (err) {
+                console.error('Video loop export failed:', err);
+                if (hasElectronExport) {
+                    try { await window.electronAPI.cancelVideoExport(); } catch (_e) {}
+                }
+                showToast(`Export failed: ${err.message}`);
+            } finally {
+                if (recordInterval) clearInterval(recordInterval);
+                if (unsubscribeTranscode) unsubscribeTranscode();
+                if (isExportingVideo) {
+                    isExportingVideo = false;
+                    scene.background = prevBg;
+                    if (exportBgTexture) exportBgTexture.dispose();
+                    renderer.setClearColor(0x000000, 0);
+                    renderer.setPixelRatio(prevPixelRatio);
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    if (dustParticles) dustParticles.visible = prevDustVisible;
+                }
+                exportBtn.disabled = false;
+                exportBtnLabel.textContent = 'Render & Export Loop Video';
+                setTimeout(() => updateExportProgressUI(false, '', 0), 2800);
+            }
+        }
+
+        // ==========================================
+        // LOOPING BACKGROUND MUSIC + VOLUME CONTROL
+        // ==========================================
+        const bgmState = {
+            enabled: true,
+            volume: 0.45,
+            started: false
+        };
+
+        function updateBgmUI() {
+            const icon = document.getElementById('bgmToggleIcon');
+            const label = document.getElementById('bgmToggleLabel');
+            const slider = document.getElementById('bgmVolumeSlider');
+            const val = document.getElementById('bgmVolumeVal');
+            const pct = Math.round(bgmState.volume * 100);
+            if (icon) icon.textContent = bgmState.enabled && pct > 0 ? '🔊' : '🔇';
+            if (label) label.textContent = bgmState.enabled && pct > 0 ? 'BGM' : 'Muted';
+            if (slider) slider.value = String(pct);
+            if (val) val.textContent = `${pct}%`;
+        }
+
+        function tryPlayBgm() {
+            if (isOverlayMode || !bgmState.enabled || bgmState.volume <= 0) return;
+            const audio = document.getElementById('bgmAudio');
+            if (!audio) return;
+            audio.loop = true;
+            audio.volume = bgmState.volume;
+            const p = audio.play();
+            if (p && typeof p.then === 'function') {
+                p.then(() => { bgmState.started = true; }).catch(() => {});
+            } else {
+                bgmState.started = true;
+            }
+        }
+
+        function toggleBgmAudio() {
+            bgmState.enabled = !bgmState.enabled;
+            try { localStorage.setItem('graphix_bgm_enabled', bgmState.enabled ? '1' : '0'); } catch (_e) {}
+            const audio = document.getElementById('bgmAudio');
+            if (bgmState.enabled) {
+                if (bgmState.volume <= 0) bgmState.volume = 0.45;
+                tryPlayBgm();
+            } else if (audio) {
+                audio.pause();
+            }
+            updateBgmUI();
+        }
+
+        function setBgmVolumePct(pct) {
+            const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+            bgmState.volume = clamped / 100;
+            try { localStorage.setItem('graphix_bgm_volume', String(bgmState.volume)); } catch (_e) {}
+            const audio = document.getElementById('bgmAudio');
+            if (audio) {
+                audio.volume = bgmState.volume;
+                if (clamped === 0) {
+                    audio.pause();
+                } else if (bgmState.enabled) {
+                    tryPlayBgm();
+                }
+            }
+            updateBgmUI();
+        }
+
+        function initBgmPlayer() {
+            if (isOverlayMode) return;
+            try {
+                const savedEnabled = localStorage.getItem('graphix_bgm_enabled');
+                const savedVol = localStorage.getItem('graphix_bgm_volume');
+                if (savedEnabled !== null) bgmState.enabled = savedEnabled === '1';
+                if (savedVol !== null && !Number.isNaN(parseFloat(savedVol))) {
+                    bgmState.volume = Math.max(0, Math.min(1, parseFloat(savedVol)));
+                }
+            } catch (_e) {}
+
+            const slider = document.getElementById('bgmVolumeSlider');
+            if (slider) {
+                slider.addEventListener('input', (e) => setBgmVolumePct(e.target.value));
+            }
+
+            updateBgmUI();
+            tryPlayBgm();
+
+            const unlock = () => {
+                if (!bgmState.started && bgmState.enabled && bgmState.volume > 0) {
+                    tryPlayBgm();
+                }
+            };
+            window.addEventListener('pointerdown', unlock, { passive: true });
+            window.addEventListener('keydown', unlock, { passive: true });
+        }
+    </script>
+</body>
+</html>

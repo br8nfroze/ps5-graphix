@@ -1,0 +1,74 @@
+{
+  "name": "ps5-graphix",
+  "version": "1.0.0",
+  "author": "br8nfroze",
+  "homepage": "https://github.com/br8nfroze/ps5-graphix",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/br8nfroze/ps5-graphix.git"
+  },
+  "bugs": {
+    "url": "https://github.com/br8nfroze/ps5-graphix/issues"
+  },
+  "description": "graphix — Y2K 3D Chrome Logo Studio with OBS Live Overlay & PS5 Video Loop Exporter",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:css": "npx tailwindcss -i ./src/input.css -o ./public/vendor/tailwind.css --minify",
+    "build": "npm run build:css && electron-builder --win portable"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ffmpeg-static": "^5.3.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
+    "tailwindcss": "^3.4.17"
+  },
+  "build": {
+    "appId": "io.github.br8nfroze.ps5-graphix",
+    "productName": "graphix",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "ps5-ftp.js",
+      "assets/**/*",
+      "public/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**/*"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "graphix-portable.exe"
+    },
+    "portable": {
+      "artifactName": "graphix-portable.exe"
+    },
+    "mac": {
+      "icon": "assets/icon.png",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "linux": {
+      "icon": "assets/icon.png"
+    }
+  }
+}

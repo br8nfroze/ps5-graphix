@@ -1,0 +1,24 @@
+# Dependencies & packaged binaries
+node_modules/
+dist/
+out/
+release/
+build/
+*.exe
+*.dmg
+*.zip
+
+# .NET / SharpProspero build intermediates
+ps5-native/bin/
+ps5-native/obj/
+ps5-native/out/
+
+# Local secrets & config overrides
+.env
+.env.local
+config.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
