@@ -58,6 +58,7 @@
         html.overlay-mode #controlPanel,
         html.overlay-mode #restoreUiBtn,
         html.overlay-mode #toastBanner,
+        html.overlay-mode #starPlaceBanner,
         html.overlay-mode #loaderOverlay {
             display: none !important;
             visibility: hidden !important;
@@ -80,6 +81,11 @@
 
         #canvas-container:active {
             cursor: grabbing;
+        }
+
+        #canvas-container.star-place-cursor,
+        #canvas-container.star-place-cursor:active {
+            cursor: crosshair !important;
         }
 
         /* Custom Range Sliders */
@@ -137,6 +143,12 @@
 
     <!-- 3D Viewport Container -->
     <div id="canvas-container"></div>
+
+    <!-- Star Placement Mode Floating Hint -->
+    <div id="starPlaceBanner" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-indigo-950/90 border border-indigo-400/50 text-indigo-100 text-[11px] font-semibold tracking-wider shadow-2xl backdrop-blur-xl flex items-center gap-3">
+        <span>✦ CLICK ANYWHERE TO PLACE STAR SPARKLES · RIGHT-CLICK STAR TO REMOVE</span>
+        <button type="button" onclick="toggleStarPlaceMode(false)" class="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold cursor-pointer">Done (ESC)</button>
+    </div>
 
     <!-- Loading Indicator -->
     <div id="loaderOverlay" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 backdrop-blur-md transition-opacity duration-500">
@@ -281,24 +293,86 @@
 
         <hr class="border-white/10">
 
-        <!-- 2. Chrome Material & Finish Presets -->
-        <div class="space-y-2.5">
-            <label class="block font-bold uppercase tracking-wider text-zinc-400 text-[11px]">Liquid Chrome Finish</label>
+        <!-- 2. Automotive Paint Finishes & Color Presets -->
+        <div class="space-y-3">
+            <div class="flex items-center justify-between">
+                <label class="block font-bold uppercase tracking-wider text-zinc-400 text-[11px]">Paint Finish (12 Types)</label>
+                <span id="activeFinishLabel" class="text-[10px] font-mono text-indigo-300">Chrome</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+                <button onclick="setPaintFinish('chrome')" data-finish="chrome"
+                    class="finish-btn py-1.5 px-2 rounded-lg bg-white/15 border border-white text-[10px] font-semibold text-white transition cursor-pointer text-center">
+                    Chrome
+                </button>
+                <button onclick="setPaintFinish('gloss')" data-finish="gloss"
+                    class="finish-btn py-1.5 px-2 rounded-lg bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer text-center">
+                    Solid Gloss
+                </button>
+                <button onclick="setPaintFinish('metallic')" data-finish="metallic"
+                    class="finish-btn py-1.5 px-2 rounded-lg bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer text-center">
+                    Metallic
+                </button>
+                <button onclick="setPaintFinish('pearl')" data-finish="pearl"
+                    class="finish-btn py-1.5 px-2 rounded-lg bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer text-center">
+                    Pearlescent
+                </button>
+                <button onclick="setPaintFinish('chameleon')" data-finish="chameleon"
+                    class="finish-btn py-1.5 px-2 rounded-lg bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer text-center">
+                    Chameleon
+                </button>
+                <button onclick="setPaintFinish('candy')" data-finish="candy"
+                    class="finish-btn py-1.5 px-2 rounded-lg bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer text-center">
+                    Candy
+                </button>
+                <button onclick="setPaintFinish('satin')" data-finish="satin"
+                    class="finish-btn py-1.5 px-2 rounded-lg bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer text-center">
+                    Satin
+                </button>
+                <button onclick="setPaintFinish('matte')" data-finish="matte"
+                    class="finish-btn py-1.5 px-2 rounded-lg bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer text-center">
+                    Matte
+                </button>
+                <button onclick="setPaintFinish('flake')" data-finish="flake"
+                    class="finish-btn py-1.5 px-2 rounded-lg bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer text-center">
+                    Metal Flake
+                </button>
+                <button onclick="setPaintFinish('holo')" data-finish="holo"
+                    class="finish-btn py-1.5 px-2 rounded-lg bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer text-center">
+                    Oil Slick
+                </button>
+                <button onclick="setPaintFinish('brushed')" data-finish="brushed"
+                    class="finish-btn py-1.5 px-2 rounded-lg bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer text-center">
+                    Brushed
+                </button>
+                <button onclick="setPaintFinish('carbon')" data-finish="carbon"
+                    class="finish-btn py-1.5 px-2 rounded-lg bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer text-center">
+                    Carbon Fiber
+                </button>
+            </div>
+
+            <div class="flex items-center justify-between pt-1">
+                <label class="block font-bold uppercase tracking-wider text-zinc-400 text-[11px]">Paint Color</label>
+                <label class="flex items-center gap-1.5 cursor-pointer text-[10px] text-zinc-300 hover:text-white">
+                    <span>Custom</span>
+                    <input id="customPaintColor" type="color" value="#ffffff"
+                        class="w-5 h-5 rounded cursor-pointer bg-transparent border border-white/25 p-0">
+                </label>
+            </div>
             <div class="grid grid-cols-2 gap-2">
                 <button onclick="setChromePreset('silver')" data-chrome="silver"
                     class="chrome-btn py-2 px-2.5 rounded-xl bg-white/15 border border-white text-[11px] font-semibold text-white transition cursor-pointer flex items-center gap-2">
                     <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-zinc-400 to-white shrink-0"></span>
-                    Liquid Silver
+                    Silver
                 </button>
                 <button onclick="setChromePreset('obsidian')" data-chrome="obsidian"
                     class="chrome-btn py-2 px-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-2">
                     <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-black via-zinc-700 to-zinc-300 border border-white/30 shrink-0"></span>
-                    Obsidian Chrome
+                    Obsidian
                 </button>
                 <button onclick="setChromePreset('blood')" data-chrome="blood"
                     class="chrome-btn py-2 px-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-2">
                     <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-red-950 via-red-600 to-rose-300 shrink-0"></span>
-                    Blood Mercury
+                    Blood Red
                 </button>
                 <button onclick="setChromePreset('holo')" data-chrome="holo"
                     class="chrome-btn py-2 px-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer flex items-center gap-2">
@@ -464,6 +538,47 @@
                 <span class="text-zinc-200">4-Point Y2K Star Sparkles</span>
                 <input id="toggleStars" type="checkbox" checked onchange="toggleOrnaments()" class="w-4 h-4 accent-white rounded cursor-pointer">
             </label>
+
+            <!-- Unlimited Star Sparkle Placer -->
+            <div class="rounded-xl bg-white/5 border border-white/10 p-2.5 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Star Sparkles Placer</span>
+                    <span id="starCountLabel" class="text-[10px] font-mono text-indigo-300">5 stars</span>
+                </div>
+                <button id="starPlaceModeBtn" type="button" onclick="toggleStarPlaceMode()"
+                    class="w-full py-1.5 px-2.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] font-semibold text-white transition cursor-pointer flex items-center justify-center gap-1.5">
+                    <span>✦</span>
+                    <span id="starPlaceModeLabel">Click Canvas to Place Stars: OFF</span>
+                </button>
+                <div class="grid grid-cols-2 gap-2 pt-0.5">
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-[10px] text-zinc-400">
+                            <span>Star Size</span>
+                            <span id="starSizeVal" class="font-mono text-zinc-300">1.0x</span>
+                        </div>
+                        <input id="starSizeSlider" type="range" min="0.25" max="2.5" step="0.05" value="1.0" class="w-full">
+                    </div>
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-[10px] text-zinc-400">
+                            <span>Depth (Z)</span>
+                            <span id="starDepthVal" class="font-mono text-zinc-300">0.30</span>
+                        </div>
+                        <input id="starDepthSlider" type="range" min="-1.5" max="1.5" step="0.05" value="0.30" class="w-full">
+                    </div>
+                </div>
+                <div class="grid grid-cols-5 gap-1 pt-0.5">
+                    <button type="button" onclick="addRandomStars(1)" title="Add 1 random star"
+                        class="py-1 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-white cursor-pointer">+1</button>
+                    <button type="button" onclick="addRandomStars(5)" title="Add 5 random stars"
+                        class="py-1 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-white cursor-pointer">+5</button>
+                    <button type="button" onclick="undoLastStar()" title="Undo last star"
+                        class="py-1 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-zinc-200 cursor-pointer">Undo</button>
+                    <button type="button" onclick="resetDefaultStars()" title="Reset to 5 default stars"
+                        class="py-1 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-zinc-200 cursor-pointer">Reset</button>
+                    <button type="button" onclick="clearAllStars()" title="Remove all stars"
+                        class="py-1 rounded-md bg-red-500/20 hover:bg-red-500/35 text-[10px] font-semibold text-red-200 cursor-pointer">Clear</button>
+                </div>
+            </div>
 
             <label class="flex items-center justify-between cursor-pointer py-0.5">
                 <span class="text-zinc-200">Ambient Starfield Dust</span>
@@ -733,11 +848,26 @@
         let isApplyingRemoteState = false;
         let cameraSyncThrottleTimer = null;
 
-        // Interactive Camera Drag Orbit State
+        // Interactive Camera Drag Orbit & Star Placement State
         let isDragging = false;
         let prevPointer = { x: 0, y: 0 };
+        let pointerDownPos = { x: 0, y: 0 };
+        let pointerMovedDist = 0;
         let userRotationOffset = { x: 0.08, y: 0 };
         let cameraDistance = 7.2;
+        let starPlaceMode = false;
+        let starPlaceSize = 1.0;
+        let starPlaceDepth = 0.30;
+        let baseStarGeometry = null;
+        let finishTexturesCache = null;
+
+        const DEFAULT_STAR_PLACEMENTS = [
+            { x: -2.85, y: 1.05, z: 0.45, scale: 1.15, phase: 0.0 },
+            { x: 2.95, y: -0.95, z: 0.45, scale: 1.05, phase: 1.3 },
+            { x: 2.35, y: 1.25, z: -0.35, scale: 0.75, phase: 2.6 },
+            { x: -2.45, y: -1.15, z: -0.35, scale: 0.80, phase: 3.9 },
+            { x: 0.0, y: 1.48, z: 0.30, scale: 0.65, phase: 5.2 }
+        ];
 
         // PS5 / Video Loop Exporter State
         let isExportingVideo = false;
@@ -755,7 +885,9 @@
         const config = {
             text: 'graphix',
             fontStyleMode: 'y2k', // 'y2k' | 'cybersigilism' | 'neotribal' | 'custom'
+            paintFinish: 'chrome', // chrome | gloss | metallic | pearl | chameleon | candy | satin | matte | flake | holo | brushed | carbon
             chromePreset: 'silver',
+            customColor: null,
             spinAxis: 'turntable', // 'turntable' | 'wobble' | 'tumble'
             spinSpeed: 1.2,
             extrudeDepth: 0.48,
@@ -766,10 +898,148 @@
             showSigilWings: false,
             showRings: true,
             showStars: true,
+            stars: DEFAULT_STAR_PLACEMENTS.map((s) => ({ ...s })),
             showDust: true,
             bgMode: isOverlayMode ? 'transparent' : 'oled',
             cleanView: isOverlayMode,
             panelOpen: !isOverlayMode
+        };
+
+        // 12 Automotive Paint Finishes (Three.js MeshPhysicalMaterial)
+        const paintFinishes = {
+            chrome: {
+                label: 'Chrome',
+                metalness: 1.0,
+                roughness: 0.04,
+                clearcoat: 0.45,
+                clearcoatRoughness: 0.03,
+                envMapIntensity: 2.3,
+                sheen: null,
+                textureType: null,
+                bumpScale: 0
+            },
+            gloss: {
+                label: 'Solid Gloss',
+                metalness: 0.08,
+                roughness: 0.14,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.03,
+                envMapIntensity: 1.45,
+                sheen: null,
+                textureType: null,
+                bumpScale: 0
+            },
+            metallic: {
+                label: 'Metallic',
+                metalness: 0.78,
+                roughness: 0.20,
+                clearcoat: 0.92,
+                clearcoatRoughness: 0.06,
+                envMapIntensity: 1.95,
+                sheen: null,
+                textureType: 'flake',
+                bumpScale: 0.012
+            },
+            pearl: {
+                label: 'Pearlescent',
+                metalness: 0.42,
+                roughness: 0.16,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.04,
+                envMapIntensity: 1.85,
+                sheen: 0xf5d0fe,
+                textureType: null,
+                bumpScale: 0
+            },
+            chameleon: {
+                label: 'Chameleon',
+                metalness: 0.88,
+                roughness: 0.14,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.03,
+                envMapIntensity: 2.2,
+                sheen: 0x38bdf8,
+                textureType: null,
+                bumpScale: 0
+            },
+            candy: {
+                label: 'Candy',
+                metalness: 0.65,
+                roughness: 0.11,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.02,
+                envMapIntensity: 2.15,
+                sheen: null,
+                textureType: 'flake',
+                bumpScale: 0.008,
+                candyBoost: true
+            },
+            satin: {
+                label: 'Satin / Frozen',
+                metalness: 0.62,
+                roughness: 0.38,
+                clearcoat: 0.18,
+                clearcoatRoughness: 0.36,
+                envMapIntensity: 1.25,
+                sheen: null,
+                textureType: null,
+                bumpScale: 0
+            },
+            matte: {
+                label: 'Matte / Flat',
+                metalness: 0.05,
+                roughness: 0.86,
+                clearcoat: 0.0,
+                clearcoatRoughness: 1.0,
+                envMapIntensity: 0.45,
+                sheen: null,
+                textureType: null,
+                bumpScale: 0
+            },
+            flake: {
+                label: 'Metal Flake',
+                metalness: 0.86,
+                roughness: 0.24,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.02,
+                envMapIntensity: 2.25,
+                sheen: null,
+                textureType: 'flake',
+                bumpScale: 0.045
+            },
+            holo: {
+                label: 'Oil Slick / Holo',
+                metalness: 0.98,
+                roughness: 0.06,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.02,
+                envMapIntensity: 2.4,
+                sheen: 0x22d3ee,
+                textureType: null,
+                bumpScale: 0
+            },
+            brushed: {
+                label: 'Brushed / Anodized',
+                metalness: 0.92,
+                roughness: 0.28,
+                clearcoat: 0.25,
+                clearcoatRoughness: 0.22,
+                envMapIntensity: 1.85,
+                sheen: null,
+                textureType: 'brushed',
+                bumpScale: 0.032
+            },
+            carbon: {
+                label: 'Carbon Fiber',
+                metalness: 0.35,
+                roughness: 0.24,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.04,
+                envMapIntensity: 1.65,
+                sheen: null,
+                textureType: 'carbon',
+                bumpScale: 0.038
+            }
         };
 
         // Liquid Chrome Material Presets
@@ -1050,7 +1320,9 @@
                 config: {
                     text: config.text,
                     fontStyleMode: config.fontStyleMode,
+                    paintFinish: config.paintFinish,
                     chromePreset: config.chromePreset,
+                    customColor: config.customColor,
                     spinAxis: config.spinAxis,
                     spinSpeed: config.spinSpeed,
                     extrudeDepth: config.extrudeDepth,
@@ -1061,6 +1333,7 @@
                     showSigilWings: config.showSigilWings,
                     showRings: config.showRings,
                     showStars: config.showStars,
+                    stars: config.stars,
                     showDust: config.showDust,
                     bgMode: config.bgMode
                 },
@@ -1166,8 +1439,24 @@
                 setBackgroundMode(config.bgMode, false);
             }
 
+            if (Array.isArray(incoming.stars)) {
+                config.stars = incoming.stars.map((s) => ({
+                    x: Number(s.x) || 0,
+                    y: Number(s.y) || 0,
+                    z: Number(s.z) || 0,
+                    scale: Number(s.scale) || 1,
+                    phase: Number(s.phase) || 0
+                }));
+                rebuildStarsFromConfig();
+            }
+
+            setPaintFinish(config.paintFinish || 'chrome', false, false);
+            if (config.customColor) {
+                setCustomPaintColor(config.customColor, false);
+            } else {
+                setChromePreset(config.chromePreset, false);
+            }
             if (chromeMaterial) chromeMaterial.roughness = config.roughness;
-            setChromePreset(config.chromePreset, false);
             setSpinAxis(config.spinAxis, false);
             applyOrnamentsVisibility();
 
@@ -1261,20 +1550,24 @@
             underLight.position.set(0, -6, 4);
             scene.add(underLight);
 
-            // Liquid Chrome Materials
-            chromeMaterial = new THREE.MeshStandardMaterial({
+            // Automotive Physical Materials
+            chromeMaterial = new THREE.MeshPhysicalMaterial({
                 color: 0xffffff,
                 emissive: 0x05070a,
                 metalness: 1.0,
                 roughness: config.roughness,
+                clearcoat: 0.45,
+                clearcoatRoughness: 0.03,
                 envMap: envMapTexture,
-                envMapIntensity: 2.1
+                envMapIntensity: 2.3
             });
 
-            ringMaterial = new THREE.MeshStandardMaterial({
+            ringMaterial = new THREE.MeshPhysicalMaterial({
                 color: 0xffffff,
                 metalness: 1.0,
                 roughness: 0.05,
+                clearcoat: 0.5,
+                clearcoatRoughness: 0.03,
                 envMap: envMapTexture,
                 envMapIntensity: 2.3
             });
@@ -1489,7 +1782,9 @@
             logoPivot.add(orbitalGroup);
         }
 
-        function createFourPointStarMesh(size = 0.22) {
+        function getBaseStarGeometry() {
+            if (baseStarGeometry) return baseStarGeometry;
+            const size = 0.24;
             const shape = new THREE.Shape();
             const inner = size * 0.22;
             shape.moveTo(0, size);
@@ -1498,35 +1793,202 @@
             shape.quadraticCurveTo(-inner, -inner, -size, 0);
             shape.quadraticCurveTo(-inner, inner, 0, size);
 
-            const geo = new THREE.ExtrudeGeometry(shape, {
+            baseStarGeometry = new THREE.ExtrudeGeometry(shape, {
                 depth: 0.04,
                 bevelEnabled: true,
                 bevelThickness: 0.015,
                 bevelSize: 0.015,
                 bevelSegments: 3
             });
-            geo.center();
-            return new THREE.Mesh(geo, starMaterial);
+            baseStarGeometry.center();
+            return baseStarGeometry;
+        }
+
+        function createStarMeshFromItem(item) {
+            const star = new THREE.Mesh(getBaseStarGeometry(), starMaterial);
+            star.position.set(item.x, item.y, item.z);
+            star.userData = {
+                baseScale: item.scale || 1.0,
+                phase: typeof item.phase === 'number' ? item.phase : Math.random() * Math.PI * 2
+            };
+            return star;
+        }
+
+        function updateStarCountUI() {
+            if (isOverlayMode) return;
+            const el = document.getElementById('starCountLabel');
+            if (el) {
+                const n = config.stars.length;
+                el.textContent = `${n} ${n === 1 ? 'star' : 'stars'}`;
+            }
+        }
+
+        function rebuildStarsFromConfig() {
+            if (!starsGroup) return;
+            while (starsGroup.children.length > 0) {
+                starsGroup.remove(starsGroup.children[0]);
+            }
+            config.stars.forEach((item, idx) => {
+                const mesh = createStarMeshFromItem(item);
+                mesh.userData.starIndex = idx;
+                starsGroup.add(mesh);
+            });
+            updateStarCountUI();
         }
 
         function buildY2KStarSparkles() {
             starsGroup = new THREE.Group();
-            const starPlacements = [
-                { pos: [-2.85, 1.05, 0.45], scale: 1.15 },
-                { pos: [2.95, -0.95, 0.45], scale: 1.05 },
-                { pos: [2.35, 1.25, -0.35], scale: 0.75 },
-                { pos: [-2.45, -1.15, -0.35], scale: 0.8 },
-                { pos: [0.0, 1.48, 0.3], scale: 0.65 }
-            ];
-
-            starPlacements.forEach((item, idx) => {
-                const star = createFourPointStarMesh(0.24 * item.scale);
-                star.position.set(...item.pos);
-                star.userData = { baseScale: 1, phase: idx * 1.3 };
-                starsGroup.add(star);
-            });
-
             logoPivot.add(starsGroup);
+            rebuildStarsFromConfig();
+        }
+
+        function toggleStarPlaceMode(forceState) {
+            if (isOverlayMode) return;
+            starPlaceMode = typeof forceState === 'boolean' ? forceState : !starPlaceMode;
+            const container = document.getElementById('canvas-container');
+            const banner = document.getElementById('starPlaceBanner');
+            const btn = document.getElementById('starPlaceModeBtn');
+            const lbl = document.getElementById('starPlaceModeLabel');
+
+            if (starPlaceMode) {
+                if (!config.showStars) {
+                    config.showStars = true;
+                    const cb = document.getElementById('toggleStars');
+                    if (cb) cb.checked = true;
+                    applyOrnamentsVisibility();
+                }
+                container.classList.add('star-place-cursor');
+                if (banner) banner.classList.remove('hidden');
+                if (btn) {
+                    btn.classList.add('bg-indigo-500/35', 'border-indigo-400', 'text-indigo-100');
+                    btn.classList.remove('bg-white/10', 'border-white/15');
+                }
+                if (lbl) lbl.textContent = 'Click Canvas to Place Stars: ON';
+            } else {
+                container.classList.remove('star-place-cursor');
+                if (banner) banner.classList.add('hidden');
+                if (btn) {
+                    btn.classList.remove('bg-indigo-500/35', 'border-indigo-400', 'text-indigo-100');
+                    btn.classList.add('bg-white/10', 'border-white/15');
+                }
+                if (lbl) lbl.textContent = 'Click Canvas to Place Stars: OFF';
+            }
+        }
+
+        function addStarAtLocalPos(x, y, z, scale = starPlaceSize) {
+            const item = {
+                x: Number(x.toFixed(3)),
+                y: Number(y.toFixed(3)),
+                z: Number(z.toFixed(3)),
+                scale: Number(scale.toFixed(2)),
+                phase: Number((Math.random() * Math.PI * 2).toFixed(3))
+            };
+            config.stars.push(item);
+            if (!config.showStars) {
+                config.showStars = true;
+                const cb = document.getElementById('toggleStars');
+                if (cb) cb.checked = true;
+                applyOrnamentsVisibility();
+            }
+            if (starsGroup) {
+                const mesh = createStarMeshFromItem(item);
+                mesh.userData.starIndex = config.stars.length - 1;
+                starsGroup.add(mesh);
+            }
+            updateStarCountUI();
+            broadcastStateUpdate();
+        }
+
+        function addRandomStars(count = 1) {
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const rx = 1.4 + Math.random() * 2.4;
+                const ry = 0.7 + Math.random() * 1.4;
+                const x = Math.cos(angle) * rx;
+                const y = Math.sin(angle) * ry;
+                const z = (Math.random() - 0.5) * 1.4;
+                const sc = Math.max(0.35, starPlaceSize * (0.65 + Math.random() * 0.75));
+                config.stars.push({
+                    x: Number(x.toFixed(3)),
+                    y: Number(y.toFixed(3)),
+                    z: Number(z.toFixed(3)),
+                    scale: Number(sc.toFixed(2)),
+                    phase: Number((Math.random() * Math.PI * 2).toFixed(3))
+                });
+            }
+            if (!config.showStars) {
+                config.showStars = true;
+                const cb = document.getElementById('toggleStars');
+                if (cb) cb.checked = true;
+                applyOrnamentsVisibility();
+            }
+            rebuildStarsFromConfig();
+            broadcastStateUpdate();
+        }
+
+        function undoLastStar() {
+            if (config.stars.length === 0) return;
+            config.stars.pop();
+            rebuildStarsFromConfig();
+            broadcastStateUpdate();
+        }
+
+        function resetDefaultStars() {
+            config.stars = DEFAULT_STAR_PLACEMENTS.map((s) => ({ ...s }));
+            rebuildStarsFromConfig();
+            broadcastStateUpdate();
+        }
+
+        function clearAllStars() {
+            config.stars = [];
+            rebuildStarsFromConfig();
+            broadcastStateUpdate();
+        }
+
+        function placeStarFromPointerEvent(e) {
+            if (!camera || !logoPivot) return;
+            const rect = renderer.domElement.getBoundingClientRect();
+            const ndc = new THREE.Vector2(
+                ((e.clientX - rect.left) / rect.width) * 2 - 1,
+                -((e.clientY - rect.top) / rect.height) * 2 + 1
+            );
+            const raycaster = new THREE.Raycaster();
+            raycaster.setFromCamera(ndc, camera);
+
+            // Intersect with a plane facing the camera through logoPivot's world position
+            logoPivot.updateMatrixWorld(true);
+            const pivotWorldPos = new THREE.Vector3();
+            logoPivot.getWorldPosition(pivotWorldPos);
+            const camDir = new THREE.Vector3();
+            camera.getWorldDirection(camDir);
+            const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camDir, pivotWorldPos);
+            const hitWorld = new THREE.Vector3();
+            if (raycaster.ray.intersectPlane(plane, hitWorld)) {
+                const localPt = logoPivot.worldToLocal(hitWorld.clone());
+                addStarAtLocalPos(localPt.x, localPt.y, starPlaceDepth, starPlaceSize);
+            }
+        }
+
+        function removeStarFromPointerEvent(e) {
+            if (!camera || !starsGroup || starsGroup.children.length === 0) return false;
+            const rect = renderer.domElement.getBoundingClientRect();
+            const ndc = new THREE.Vector2(
+                ((e.clientX - rect.left) / rect.width) * 2 - 1,
+                -((e.clientY - rect.top) / rect.height) * 2 + 1
+            );
+            const raycaster = new THREE.Raycaster();
+            raycaster.setFromCamera(ndc, camera);
+            const hits = raycaster.intersectObjects(starsGroup.children, false);
+            if (hits.length > 0) {
+                const idx = hits[0].object.userData.starIndex;
+                if (typeof idx === 'number' && idx >= 0 && idx < config.stars.length) {
+                    config.stars.splice(idx, 1);
+                    rebuildStarsFromConfig();
+                    broadcastStateUpdate();
+                    return true;
+                }
+            }
+            return false;
         }
 
         function buildCybersigilismWings() {
@@ -1622,12 +2084,26 @@
             const delta = clock.getDelta();
             const elapsed = clock.getElapsedTime();
 
-            // Animated iridescent tint for Holo Prism preset
-            if (config.chromePreset === 'holo' && chromeMaterial) {
-                const hue = (elapsed * 0.14) % 1;
-                chromeMaterial.color.setHSL(hue, 0.55, 0.84);
-                if (rimLight1) rimLight1.color.setHSL((hue + 0.33) % 1, 0.85, 0.6);
-                if (rimLight2) rimLight2.color.setHSL((hue + 0.66) % 1, 0.85, 0.6);
+            // Animated color-shift for Oil Slick / Holo, Chameleon (Mystichrome), and Pearlescent
+            if (chromeMaterial) {
+                if (config.paintFinish === 'holo' || (!config.customColor && config.chromePreset === 'holo')) {
+                    const hue = (elapsed * 0.16) % 1;
+                    chromeMaterial.color.setHSL(hue, 0.62, 0.80);
+                    if (rimLight1) rimLight1.color.setHSL((hue + 0.33) % 1, 0.90, 0.58);
+                    if (rimLight2) rimLight2.color.setHSL((hue + 0.66) % 1, 0.90, 0.58);
+                } else if (config.paintFinish === 'chameleon') {
+                    // Mystichrome flip: deep purple -> teal -> emerald -> magenta -> gold
+                    const t = (Math.sin(elapsed * 0.75) + 1) * 0.5;
+                    const hue = 0.78 - t * 0.32;
+                    chromeMaterial.color.setHSL(hue, 0.72, 0.46);
+                    if (rimLight1) rimLight1.color.setHSL((hue + 0.22) % 1, 0.95, 0.58);
+                    if (rimLight2) rimLight2.color.setHSL((hue + 0.52) % 1, 0.90, 0.55);
+                } else if (config.paintFinish === 'pearl') {
+                    // Soft mica sheen shift on grazing rim lights
+                    const pHue = (0.82 + Math.sin(elapsed * 0.6) * 0.14 + 1) % 1;
+                    if (rimLight1) rimLight1.color.setHSL(pHue, 0.65, 0.78);
+                    if (rimLight2) rimLight2.color.setHSL((pHue + 0.25) % 1, 0.65, 0.75);
+                }
             }
 
             if (logoPivot) {
@@ -1673,8 +2149,9 @@
 
             if (starsGroup && starsGroup.visible) {
                 starsGroup.children.forEach((star) => {
+                    const base = star.userData.baseScale || 1;
                     const pulse = 0.82 + Math.sin(elapsed * 3.4 + star.userData.phase) * 0.28;
-                    star.scale.setScalar(pulse);
+                    star.scale.setScalar(base * pulse);
                     star.rotation.z = Math.sin(elapsed * 1.8 + star.userData.phase) * 0.22;
                 });
             }
@@ -1693,14 +2170,18 @@
             const container = document.getElementById('canvas-container');
 
             container.addEventListener('pointerdown', (e) => {
+                if (e.button === 2) return;
                 isDragging = true;
                 prevPointer = { x: e.clientX, y: e.clientY };
+                pointerDownPos = { x: e.clientX, y: e.clientY };
+                pointerMovedDist = 0;
             });
 
             window.addEventListener('pointermove', (e) => {
                 if (!isDragging || !logoPivot) return;
                 const dx = e.clientX - prevPointer.x;
                 const dy = e.clientY - prevPointer.y;
+                pointerMovedDist += Math.hypot(dx, dy);
                 prevPointer = { x: e.clientX, y: e.clientY };
 
                 logoPivot.rotation.y += dx * 0.008;
@@ -1708,8 +2189,22 @@
                 broadcastCameraUpdate();
             });
 
-            window.addEventListener('pointerup', () => {
+            window.addEventListener('pointerup', (e) => {
+                if (isDragging && starPlaceMode && !isOverlayMode && pointerMovedDist < 6 && e.target && container.contains(e.target)) {
+                    if (e.altKey) {
+                        removeStarFromPointerEvent(e);
+                    } else {
+                        placeStarFromPointerEvent(e);
+                    }
+                }
                 isDragging = false;
+            });
+
+            container.addEventListener('contextmenu', (e) => {
+                if (starPlaceMode && !isOverlayMode) {
+                    e.preventDefault();
+                    removeStarFromPointerEvent(e);
+                }
             });
 
             container.addEventListener('wheel', (e) => {
@@ -1769,8 +2264,34 @@
                 broadcastStateUpdate();
             });
 
+            const customColorInput = document.getElementById('customPaintColor');
+            if (customColorInput) {
+                customColorInput.addEventListener('input', (e) => {
+                    setCustomPaintColor(e.target.value, true);
+                });
+            }
+
+            const starSizeSlider = document.getElementById('starSizeSlider');
+            if (starSizeSlider) {
+                starSizeSlider.addEventListener('input', (e) => {
+                    starPlaceSize = parseFloat(e.target.value);
+                    document.getElementById('starSizeVal').textContent = `${starPlaceSize.toFixed(2)}x`;
+                });
+            }
+
+            const starDepthSlider = document.getElementById('starDepthSlider');
+            if (starDepthSlider) {
+                starDepthSlider.addEventListener('input', (e) => {
+                    starPlaceDepth = parseFloat(e.target.value);
+                    document.getElementById('starDepthVal').textContent = starPlaceDepth.toFixed(2);
+                });
+            }
+
             window.addEventListener('keydown', (e) => {
                 if (document.activeElement.tagName === 'INPUT') return;
+                if (e.key === 'Escape' && starPlaceMode) {
+                    toggleStarPlaceMode(false);
+                }
                 if (e.key.toLowerCase() === 'h' && !isOverlayMode) {
                     toggleCleanView(!config.cleanView);
                 }
@@ -1794,14 +2315,200 @@
             if (shouldBroadcast) broadcastStateUpdate({ resetCamera: true });
         }
 
+        function getFinishTextures() {
+            if (finishTexturesCache) return finishTexturesCache;
+
+            // 1. Metal Flake bump & roughness texture
+            const flakeCanvas = document.createElement('canvas');
+            flakeCanvas.width = 256;
+            flakeCanvas.height = 256;
+            const fCtx = flakeCanvas.getContext('2d');
+            fCtx.fillStyle = '#707070';
+            fCtx.fillRect(0, 0, 256, 256);
+            for (let i = 0; i < 4200; i++) {
+                const x = Math.random() * 256;
+                const y = Math.random() * 256;
+                const v = Math.floor(110 + Math.random() * 145);
+                fCtx.fillStyle = `rgb(${v},${v},${v})`;
+                fCtx.fillRect(x, y, 2, 2);
+            }
+            const flakeBump = new THREE.CanvasTexture(flakeCanvas);
+            flakeBump.wrapS = THREE.RepeatWrapping;
+            flakeBump.wrapT = THREE.RepeatWrapping;
+            flakeBump.repeat.set(6, 6);
+
+            // 2. Brushed / Anodized directional grain texture
+            const brushCanvas = document.createElement('canvas');
+            brushCanvas.width = 256;
+            brushCanvas.height = 256;
+            const bCtx = brushCanvas.getContext('2d');
+            bCtx.fillStyle = '#808080';
+            bCtx.fillRect(0, 0, 256, 256);
+            for (let y = 0; y < 256; y++) {
+                const v = Math.floor(95 + Math.random() * 75);
+                bCtx.fillStyle = `rgb(${v},${v},${v})`;
+                bCtx.fillRect(0, y, 256, 1);
+            }
+            const brushedBump = new THREE.CanvasTexture(brushCanvas);
+            brushedBump.wrapS = THREE.RepeatWrapping;
+            brushedBump.wrapT = THREE.RepeatWrapping;
+            brushedBump.repeat.set(4, 4);
+
+            // 3. Carbon Fiber 2x2 diagonal twill weave (color + bump)
+            const cCanvas = document.createElement('canvas');
+            cCanvas.width = 64;
+            cCanvas.height = 64;
+            const cCtx = cCanvas.getContext('2d');
+            const cBumpCanvas = document.createElement('canvas');
+            cBumpCanvas.width = 64;
+            cBumpCanvas.height = 64;
+            const cbCtx = cBumpCanvas.getContext('2d');
+            const cell = 8;
+            for (let y = 0; y < 8; y++) {
+                for (let x = 0; x < 8; x++) {
+                    const phase = (x + y) % 4;
+                    const bright = phase < 2;
+                    cCtx.fillStyle = bright ? '#383c44' : '#14161a';
+                    cCtx.fillRect(x * cell, y * cell, cell, cell);
+                    cCtx.fillStyle = bright ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.35)';
+                    cCtx.fillRect(x * cell, y * cell, cell, 2);
+
+                    cbCtx.fillStyle = bright ? '#d8d8d8' : '#383838';
+                    cbCtx.fillRect(x * cell, y * cell, cell, cell);
+                }
+            }
+            const carbonMap = new THREE.CanvasTexture(cCanvas);
+            carbonMap.wrapS = THREE.RepeatWrapping;
+            carbonMap.wrapT = THREE.RepeatWrapping;
+            carbonMap.repeat.set(10, 10);
+
+            const carbonBump = new THREE.CanvasTexture(cBumpCanvas);
+            carbonBump.wrapS = THREE.RepeatWrapping;
+            carbonBump.wrapT = THREE.RepeatWrapping;
+            carbonBump.repeat.set(10, 10);
+
+            finishTexturesCache = { flakeBump, brushedBump, carbonMap, carbonBump };
+            return finishTexturesCache;
+        }
+
+        function setPaintFinish(finishKey, shouldBroadcast = true, updateRoughnessSlider = true) {
+            const finish = paintFinishes[finishKey];
+            if (!finish) return;
+            config.paintFinish = finishKey;
+
+            if (updateRoughnessSlider) {
+                config.roughness = finish.roughness;
+                if (!isOverlayMode) {
+                    const slider = document.getElementById('roughnessSlider');
+                    const val = document.getElementById('roughnessVal');
+                    if (slider) slider.value = config.roughness;
+                    if (val) val.textContent = `${Math.round((1 - config.roughness) * 100)}%`;
+                }
+            }
+
+            if (chromeMaterial) {
+                const tex = getFinishTextures();
+                chromeMaterial.metalness = finish.metalness;
+                chromeMaterial.roughness = config.roughness;
+                chromeMaterial.clearcoat = finish.clearcoat;
+                chromeMaterial.clearcoatRoughness = finish.clearcoatRoughness;
+                chromeMaterial.envMapIntensity = finish.envMapIntensity;
+                chromeMaterial.sheen = finish.sheen ? new THREE.Color(finish.sheen) : null;
+
+                if (finish.textureType === 'flake') {
+                    chromeMaterial.map = null;
+                    chromeMaterial.bumpMap = tex.flakeBump;
+                    chromeMaterial.bumpScale = finish.bumpScale;
+                } else if (finish.textureType === 'brushed') {
+                    chromeMaterial.map = null;
+                    chromeMaterial.bumpMap = tex.brushedBump;
+                    chromeMaterial.bumpScale = finish.bumpScale;
+                } else if (finish.textureType === 'carbon') {
+                    chromeMaterial.map = tex.carbonMap;
+                    chromeMaterial.bumpMap = tex.carbonBump;
+                    chromeMaterial.bumpScale = finish.bumpScale;
+                } else {
+                    chromeMaterial.map = null;
+                    chromeMaterial.bumpMap = null;
+                    chromeMaterial.bumpScale = 0;
+                }
+                chromeMaterial.needsUpdate = true;
+            }
+
+            if (ringMaterial) {
+                ringMaterial.metalness = Math.min(1, finish.metalness + 0.15);
+                ringMaterial.roughness = Math.max(0.04, config.roughness * 0.7);
+                ringMaterial.clearcoat = finish.clearcoat;
+                ringMaterial.needsUpdate = true;
+            }
+
+            // Re-apply color/lights so candy emissive boost or standard colors take effect
+            if (config.customColor) {
+                setCustomPaintColor(config.customColor, false);
+            } else {
+                setChromePreset(config.chromePreset, false);
+            }
+
+            if (!isOverlayMode) {
+                const labelEl = document.getElementById('activeFinishLabel');
+                if (labelEl) labelEl.textContent = finish.label;
+                document.querySelectorAll('.finish-btn').forEach(btn => {
+                    if (btn.dataset.finish === finishKey) {
+                        btn.classList.add('bg-white/15', 'border-white', 'text-white');
+                        btn.classList.remove('bg-white/5', 'border-white/10', 'text-zinc-300');
+                    } else {
+                        btn.classList.remove('bg-white/15', 'border-white', 'text-white');
+                        btn.classList.add('bg-white/5', 'border-white/10', 'text-zinc-300');
+                    }
+                });
+            }
+            if (shouldBroadcast) broadcastStateUpdate();
+        }
+
+        function setCustomPaintColor(hexStr, shouldBroadcast = true) {
+            if (!hexStr) return;
+            config.customColor = hexStr;
+            const c = new THREE.Color(hexStr);
+            const isCandy = config.paintFinish === 'candy';
+
+            if (chromeMaterial) {
+                chromeMaterial.color.copy(c);
+                chromeMaterial.emissive.copy(c).multiplyScalar(isCandy ? 0.26 : 0.06);
+            }
+            if (ringMaterial) ringMaterial.color.copy(c);
+            if (starMaterial) starMaterial.color.copy(c);
+            if (keyLight) keyLight.color.setHex(0xffffff);
+            if (rimLight1) rimLight1.color.copy(c);
+            if (rimLight2) rimLight2.color.setHex(0xffffff);
+            if (underLight) underLight.color.copy(c).multiplyScalar(0.8);
+
+            if (!isOverlayMode) {
+                const picker = document.getElementById('customPaintColor');
+                if (picker && picker.value.toLowerCase() !== hexStr.toLowerCase()) {
+                    picker.value = hexStr;
+                }
+                document.querySelectorAll('.chrome-btn').forEach(btn => {
+                    btn.classList.remove('bg-white/15', 'border-white', 'text-white');
+                    btn.classList.add('bg-white/5', 'border-white/10', 'text-zinc-300');
+                });
+            }
+            if (shouldBroadcast) broadcastStateUpdate();
+        }
+
         function setChromePreset(presetKey, shouldBroadcast = true) {
             const preset = chromePresets[presetKey];
             if (!preset) return;
             config.chromePreset = presetKey;
+            config.customColor = null;
 
+            const isCandy = config.paintFinish === 'candy';
             if (chromeMaterial) {
                 chromeMaterial.color.setHex(preset.color);
-                chromeMaterial.emissive.setHex(preset.emissive);
+                if (isCandy) {
+                    chromeMaterial.emissive.setHex(preset.color).multiplyScalar(0.24);
+                } else {
+                    chromeMaterial.emissive.setHex(preset.emissive);
+                }
             }
             if (ringMaterial) ringMaterial.color.setHex(preset.color);
             if (starMaterial) starMaterial.color.setHex(preset.color);
