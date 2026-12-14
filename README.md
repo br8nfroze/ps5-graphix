@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="./assets/icon.png" alt="ps5-graphix chrome sigil" width="128" />
+<img src="./assets/icon.png" alt="GRAPHIX chrome sigil" width="128" />
 
-# ✦ 𝑷𝑺𝟓-𝑮𝑹𝑨𝑷𝑯𝑰𝑿 ✦
+# ✦ 𝑮𝑹𝑨𝑷𝑯𝑰𝑿 ✦
 
 **3D Y2K Liquid-Chrome Logo Studio & OBS Overlay for PS5 & Desktop**
 
@@ -38,7 +38,7 @@
 
 1. Ensure your jailbroken PS5 is running FTP (`etaHEN` on port `1337` or `ftpsrv` on port `2121`) and `LiveShell` (for animated Home Screen wallpapers).
 2. **Fastest workflow (via Desktop Helper):**
-   - Launch **ps5-graphix** on Windows, enter your PS5 LAN IP in the **PS5 Wireless Helper** panel, and click **Test**.
+   - Launch **GRAPHIX** on Windows, enter your PS5 LAN IP in the **PS5 Wireless Helper** panel, and click **Test**.
    - Design your 3D chrome logo and click **Render & Push LiveShell MP4 to PS5** — it encodes a PS5-ready 1080p/4K H.264 `.mp4`, uploads to `/data/LiveShell/video/`, and sets it active in `/data/LiveShell/config.txt`.
 3. **On-Console App (`ps5-native/` & `ps5-app/`):**
    - Deploy the built `PPSA99420` folder to `/data/homebrew/PPSA99420/` and register via your homebrew manager, or host `ps5-app/app0/` locally and open via the PS5 browser.
@@ -48,7 +48,7 @@
 
 ### 2. OBS Studio Browser Source
 
-1. Launch the **ps5-graphix** desktop app (starts the offline overlay server at `http://localhost:3737`).
+1. Launch the **GRAPHIX** desktop app (starts the offline overlay server at `http://localhost:3737`).
 2. In **OBS Studio**, add a new **Browser Source**:
    - **URL:** `http://localhost:3737/overlay`
    - **Width:** `1920` · **Height:** `1080`
@@ -56,7 +56,7 @@
      ```css
      body { background-color: rgba(0, 0, 0, 0) !important; margin: 0 auto; overflow: hidden; }
      ```
-3. Every change you make in the **ps5-graphix** control window (text, chrome finish, X/Y screen position, custom font, spin speed) syncs live to OBS in real time with zero UI visible on stream.
+3. Every change you make in the **GRAPHIX** control window (text, chrome finish, X/Y screen position, custom font, spin speed) syncs live to OBS in real time with zero UI visible on stream.
 
 ---
 
