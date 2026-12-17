@@ -143,6 +143,12 @@ void rescan_custom_fonts(graphix::StudioState &state, const graphix::storage::Ro
         }
         state.text_dirty = true;
     }
+    else if (notify && user_count > 0)
+    {
+        // Jump straight to the first (newest-batch) imported custom font when pressing Import/Rescan.
+        state.custom_font_index = 0;
+        state.text_dirty = true;
+    }
 
     hui::sys::log("[GRAPHIX] fonts scanned: custom=%zu system=%zu total=%zu dir=%s", user_count,
                   sys_count, state.custom_fonts.size(), roots.fonts_dir.c_str());

@@ -724,7 +724,13 @@ void clear_cache()
 
 std::vector<CustomFontEntry> scan_fonts(const std::vector<std::string> &dirs, bool mark_system)
 {
-    std::vector<CustomFontEntry> out;
+    struct Scanned
+    {
+        CustomFontEntry entry;
+        std::string name_low;
+        std::int64_t batch = 0; // 10-min mtime bucket so newest import batch stays first (A-Z inside)
+    };
+    std::vector<Scanned> items;
     for (const std::string &dir : dirs)
     {
         if (dir.empty())
@@ -753,22 +759,32 @@ std::vector<CustomFontEntry> scan_fonts(const std::vector<std::string> &dirs, bo
                 label = display_stem(fname);
             const std::string label_low = to_lower_copy(label);
             bool dup = false;
-            for (const auto &e : out)
+            for (const auto &it : items)
             {
-                if (e.path == full || to_lower_copy(e.name) == label_low)
+                if (it.entry.path == full || it.name_low == label_low)
                 {
                     dup = true;
                     break;
                 }
             }
             if (!dup)
-                out.push_back({label, full, mark_system});
+            {
+                const std::int64_t batch =
+                    mark_system ? 0 : (static_cast<std::int64_t>(st.st_mtime) / 600);
+                items.push_back({{label, full, mark_system}, label_low, batch});
+            }
         }
         ::closedir(d);
     }
-    std::sort(out.begin(), out.end(), [](const CustomFontEntry &a, const CustomFontEntry &b) {
-        return to_lower_copy(a.name) < to_lower_copy(b.name);
+    std::sort(items.begin(), items.end(), [](const Scanned &a, const Scanned &b) {
+        if (a.batch != b.batch)
+            return a.batch > b.batch; // newest imported batch first
+        return a.name_low < b.name_low;
     });
+    std::vector<CustomFontEntry> out;
+    out.reserve(items.size());
+    for (auto &it : items)
+        out.push_back(std::move(it.entry));
     return out;
 }
 
