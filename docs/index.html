@@ -238,24 +238,29 @@
         <img src="./icon.png" alt="GRAPHIX chrome sigil" />
       </div>
       <div>
-        <span class="eyebrow">✦ 3D Studio · Custom Models · Offline ✦</span>
+        <span class="eyebrow">✦ Native PS5 OpenGL 4.6 · 60 FPS · Offline ✦</span>
       </div>
       <h1>GRAPHIX</h1>
       <p class="tagline">
-        3D Studio, transparent OBS overlay, and wireless PS5 LiveShell helper.
+        Native 3D Studio for PlayStation 5 (<code>PPSA99420</code>) — custom fonts, 3D models, free canvas placement, and direct 1080p/4K export.
       </p>
 
       <div class="cta-row">
-        <a id="downloadExeBtn" class="btn btn-primary" href="https://github.com/br8nfroze/ps5-graphix/releases/latest">
+        <a id="downloadPs5Btn" class="btn btn-primary" href="https://github.com/br8nfroze/ps5-graphix/releases/latest">
           <span>⬇</span>
-          <span id="downloadExeLabel">Download Latest Release</span>
+          <span id="downloadPs5Label">Download PS5 (PPSA99420.zip)</span>
+        </a>
+        <a id="downloadExeBtn" class="btn btn-ghost" href="https://github.com/br8nfroze/ps5-graphix/releases/latest">
+          <span>⬇</span>
+          <span id="downloadExeLabel">Windows (.exe)</span>
+        </a>
+        <a id="downloadMacBtn" class="btn btn-ghost" href="https://github.com/br8nfroze/ps5-graphix/releases/latest">
+          <span>⬇</span>
+          <span id="downloadMacLabel">macOS (.dmg)</span>
         </a>
         <a class="btn btn-ghost" href="https://github.com/br8nfroze/ps5-graphix">
           <span>✦</span>
-          <span>View Source on GitHub</span>
-        </a>
-        <a class="btn btn-ghost" href="https://github.com/br8nfroze/ps5-graphix/releases">
-          <span>All Releases</span>
+          <span>Source</span>
         </a>
       </div>
       <div id="releaseMeta" class="release-meta">Fetching latest release from br8nfroze/ps5-graphix…</div>
@@ -265,34 +270,34 @@
 
     <section class="grid">
       <article class="card">
-        <div class="card-kicker">01 · 3D Engine</div>
+        <div class="card-kicker">01 · Native PS5</div>
         <h2>3D Text &amp; Models</h2>
-        <p>Extruded 3D typography in Three.js with studio reflections, orbital rings, and custom .ttf / .otf / .woff fonts.</p>
+        <p>C++20 / OpenGL 4.6 Core with no WebView: 3D Text, Cuban Chain (Plain / Iced / Dancing diamonds), animated Butterfly, Puffy Heart, and Ribbon Bow with 12 finishes and 12 color presets.</p>
       </article>
 
       <article class="card">
-        <div class="card-kicker">02 · OBS Studio</div>
-        <h2>Transparent Overlay</h2>
-        <p>Offline WebSocket server (<code>localhost:3737/overlay</code>) syncing text, material, position, and spin live with zero HUD.</p>
+        <div class="card-kicker">02 · Export Tab</div>
+        <h2>6 Formats on Console</h2>
+        <p>Save HUD-free PNG, JPG, BMP, and TGA stills up to 4K (transparent alpha on PNG/TGA) plus seamless 360° GIF and 1080p H.264 MP4 loops directly on PS5.</p>
       </article>
 
       <article class="card">
-        <div class="card-kicker">03 · PS5 Helper</div>
-        <h2>1-Click LiveShell Push</h2>
-        <p>Render 1080p/4K 60fps H.264 loops on Windows and push straight to PS5 <code>/data/LiveShell/video/</code> over FTP.</p>
+        <div class="card-kicker">03 · Fonts &amp; Placement</div>
+        <h2>Custom Fonts + Unlock (L3)</h2>
+        <p>Reads PS5 system fonts at runtime plus any <code>.ttf</code> / <code>.otf</code> in <code>/data/GRAPHIX/fonts/</code>. Press <code>L3</code> to move objects freely on the X/Y canvas and <code>R3</code> to recenter.</p>
       </article>
 
       <article class="card">
-        <div class="card-kicker">04 · PS5 Console</div>
-        <h2>DualSense + Native Audio</h2>
-        <p>DualSense controls, PS5 system fonts, 1080p/4K wallpaper upscaler + GIF converter, and 48 kHz looping BGM.</p>
+        <div class="card-kicker">04 · Desktop &amp; OBS</div>
+        <h2>Overlay + LiveShell</h2>
+        <p>Portable Windows &amp; macOS builds include an offline transparent OBS Browser Source (<code>localhost:3737/overlay</code>) and wireless PS5 LiveShell FTP helper.</p>
       </article>
     </section>
 
     <div class="code-box">
-      <div><strong># Run Desktop Studio from Source</strong></div>
-      <div>git clone https://github.com/br8nfroze/ps5-graphix.git</div>
-      <div>cd ps5-graphix &amp;&amp; npm install &amp;&amp; npm start</div>
+      <div><strong># PS5 Install (Homebrew)</strong></div>
+      <div>Extract PPSA99420.zip &rarr; /data/homebrew/PPSA99420/ (or install via your homebrew installer)</div>
+      <div>Optional custom fonts &rarr; /data/GRAPHIX/fonts/ (.ttf / .otf)</div>
     </div>
 
     <footer>
@@ -302,26 +307,45 @@
 
   <script>
     (async function loadLatestRelease() {
-      const btn = document.getElementById('downloadExeBtn');
-      const label = document.getElementById('downloadExeLabel');
+      const ps5Btn = document.getElementById('downloadPs5Btn');
+      const ps5Label = document.getElementById('downloadPs5Label');
+      const exeBtn = document.getElementById('downloadExeBtn');
+      const exeLabel = document.getElementById('downloadExeLabel');
+      const macBtn = document.getElementById('downloadMacBtn');
+      const macLabel = document.getElementById('downloadMacLabel');
       const meta = document.getElementById('releaseMeta');
+      const fmtMb = (b) => `${(b / (1024 * 1024)).toFixed(1)} MB`;
       try {
         const res = await fetch('https://api.github.com/repos/br8nfroze/ps5-graphix/releases/latest', {
           headers: { Accept: 'application/vnd.github+json' }
         });
         if (!res.ok) throw new Error('No published release yet');
         const rel = await res.json();
-        const exe = (rel.assets || []).find((a) => /\.exe$/i.test(a.name)) || (rel.assets || [])[0];
-        if (exe && exe.browser_download_url) {
-          btn.href = exe.browser_download_url;
-          const mb = (exe.size / (1024 * 1024)).toFixed(1);
-          label.textContent = `Download ${rel.tag_name} (${mb} MB)`;
-          meta.textContent = `${rel.tag_name} · ${exe.name}`;
+        const assets = rel.assets || [];
+        const ps5 = assets.find((a) => /PPSA99420.*\.zip$/i.test(a.name));
+        const exe = assets.find((a) => /\.exe$/i.test(a.name));
+        const dmg = assets.find((a) => /\.dmg$/i.test(a.name));
+        if (ps5 && ps5.browser_download_url) {
+          ps5Btn.href = ps5.browser_download_url;
+          ps5Label.textContent = `Download PS5 ${rel.tag_name} (${fmtMb(ps5.size)})`;
         } else {
-          btn.href = rel.html_url || btn.href;
-          label.textContent = `View Release ${rel.tag_name}`;
-          meta.textContent = `Latest tag: ${rel.tag_name}`;
+          ps5Btn.href = rel.html_url || ps5Btn.href;
+          ps5Label.textContent = `PS5 Release ${rel.tag_name}`;
         }
+        if (exe && exe.browser_download_url) {
+          exeBtn.href = exe.browser_download_url;
+          exeLabel.textContent = `Windows (${fmtMb(exe.size)})`;
+        } else {
+          exeBtn.style.display = 'none';
+        }
+        if (dmg && dmg.browser_download_url) {
+          macBtn.href = dmg.browser_download_url;
+          macLabel.textContent = `macOS (${fmtMb(dmg.size)})`;
+        } else {
+          macBtn.style.display = 'none';
+        }
+        const names = [ps5, exe, dmg].filter(Boolean).map((a) => a.name);
+        meta.textContent = names.length ? `${rel.tag_name} · ${names.join(' · ')}` : `Latest release: ${rel.tag_name}`;
       } catch (_e) {
         meta.textContent = 'Releases available at github.com/br8nfroze/ps5-graphix/releases';
       }

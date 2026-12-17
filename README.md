@@ -9,12 +9,12 @@
 <p>
   <a href="https://github.com/br8nfroze/ps5-graphix/releases"><img src="https://img.shields.io/github/v/release/br8nfroze/ps5-graphix?style=for-the-badge&color=818cf8&labelColor=09090d&label=RELEASE" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/PS5-HOMEBREW-e4e4e7?style=for-the-badge&logo=playstation5&logoColor=white&labelColor=09090d" alt="PS5 Homebrew" />
-  <img src="https://img.shields.io/badge/THREE.JS-3D-a5b4fc?style=for-the-badge&logo=threedotjs&logoColor=white&labelColor=09090d" alt="Three.js" />
-  <img src="https://img.shields.io/badge/OBS-OVERLAY-6366f1?style=for-the-badge&logo=obsstudio&logoColor=white&labelColor=09090d" alt="OBS Overlay" />
   <img src="https://img.shields.io/badge/OPENGL-4.6-d4d4d8?style=for-the-badge&labelColor=09090d" alt="OpenGL 4.6" />
+  <img src="https://img.shields.io/badge/C%2B%2B20-NATIVE-a5b4fc?style=for-the-badge&labelColor=09090d" alt="C++20 Native" />
+  <img src="https://img.shields.io/badge/OBS-OVERLAY-6366f1?style=for-the-badge&logo=obsstudio&logoColor=white&labelColor=09090d" alt="OBS Overlay" />
 </p>
 
-**[✦ Landing](https://br8nfroze.github.io/ps5-graphix/)** &nbsp;·&nbsp; **[✦ Releases](https://github.com/br8nfroze/ps5-graphix/releases)** &nbsp;·&nbsp; **[✦ Issues](https://github.com/br8nfroze/ps5-graphix/issues)**
+**[✦ Landing](https://br8nfroze.github.io/ps5-graphix/)** &nbsp;·&nbsp; **[✦ Latest Release](https://github.com/br8nfroze/ps5-graphix/releases/latest)** &nbsp;·&nbsp; **[✦ PS5 Docs](./ps5/README.md)** &nbsp;·&nbsp; **[✦ Issues](https://github.com/br8nfroze/ps5-graphix/issues)**
 
 </div>
 
@@ -24,22 +24,25 @@
 
 | Module | Details |
 | :--- | :--- |
-| **3D Engine** | Real-time extruded typography & 3D models, Wide / Cybersigilism / Neo-Tribal presets, orbital rings, and 12 metallic/automotive finishes. |
-| **Custom Fonts** | Load any local `.ttf`, `.otf`, or `.woff` font (or PS5 system fonts on console) 100% offline. |
-| **Live Remote & X/Y Sync** | WebSocket server (`localhost:3737`) syncing text, material, position, rotation, zoom, and fonts in real time. |
-| **OBS Browser Source** | Transparent Clean View (`/overlay`) for 1080p/4K stream overlays. |
-| **PS5 & Desktop** | Portable Windows `.exe` with **PS5 Wireless Helper** (1-click 1080p/4K `.mp4` LiveShell push via FTP), plus PS5 homebrew bundle (`PPSA99420`) with DualSense controls, upscaler, and BGM. |
+| **Native PS5 App (`PPSA99420`)** | Native C++20 / OpenGL 4.6 Core (GLSL 4.60) at 60 FPS — **no WebView**, frosted-glass DualSense UI, Zen Mode (`Touchpad`), haptics, DualSense light bar sync, and looping 48 kHz BGM. |
+| **3D Subjects & Finishes** | `3D Text`, **`Cuban Chain`** (44 diamond-cut interlocking links, live custom-text medallion, `Chain Diamonds`: `Plain` / `Iced` / `Dancing`), animated **`Butterfly`**, **`Puffy Heart`**, and **`Ribbon Bow`**. 12 paint finishes, 12 color presets (including `Rose Gold`, `Baby Pink`, `Hot Pink`, `Lavender`) + custom RGB, orbital rings, and unlimited 4-point star sparkles. |
+| **PS5 System & Custom Fonts** | Reads the console's own internal fonts at runtime (none bundled) alongside any `.ttf` / `.otf` dropped into `/data/GRAPHIX/fonts/` or `/mnt/usb0/GRAPHIX/fonts/`, plus 3 built-in styles (`Wide`, `Cybersigilism`, `Neo-Tribal`). |
+| **Free Canvas Placement (`L3`)** | Press `L3` (or toggle **Unlock Position** in `STUDIO`) to glide the object anywhere on the X/Y canvas with the Left Stick while it spins in place. Press `R3` while unlocked to recenter; preserved in Clean View, Zen Mode, and exports. |
+| **Native `EXPORT` Tab** | Save clean, HUD-free **PNG / JPG / BMP / TGA** stills (up to 4K UHD, optional transparent alpha on PNG/TGA) and seamless `360°` **GIF** & **1080p H.264 MP4** loops to `/data/GRAPHIX/exports`, `/data/LiveShell/video`, USB, or sandbox fallback. |
+| **Desktop & OBS Companion** | Portable Windows `.exe` and macOS `.dmg` (Electron + Three.js) with an offline transparent OBS Browser Source (`localhost:3737/overlay`) and wireless PS5 LiveShell FTP helper. |
 
 <p align="center">• ─── ✦ ─── •</p>
 
 ## ✦ Quick Start
 
-### 1. PS5
+### 1. PS5 (`PPSA99420`)
 
-1. Run FTP (`etaHEN` `:1337` or `ftpsrv` `:2121`) and `LiveShell` on your PS5.
-2. **Via Desktop Helper:** Open **GRAPHIX**, enter your PS5 IP in **PS5 Wireless Helper**, click **Test**, then **Render & Push LiveShell MP4 to PS5**.
-3. **On Console (`ps5-native/` & `ps5-app/`):** Deploy `PPSA99420` to `/data/homebrew/PPSA99420/` or host `ps5-app/app0/` locally.
-   - **DualSense:** `L-Stick` Orbit · `R-Stick` Move · `L2/R2` Zoom · `L1/R1` Material · `D-Pad L/R` Style · `△` Clean View · `□` Word Bar · `Options` Panel.
+1. Download **`PPSA99420.zip`** from **[Latest Release](https://github.com/br8nfroze/ps5-graphix/releases/latest)** (every entry is stored as mode `0777`).
+2. Extract and copy the `PPSA99420/` folder to `/data/homebrew/PPSA99420/` on your PS5 (or install the zip via your homebrew installer). `lapy.elf` is launched automatically by `eboot.bin` when needed — do not add it to an autoloader.
+3. Optional: drop extra `.ttf` / `.otf` fonts into `/data/GRAPHIX/fonts/` and select **Import .TTF / .OTF** to rescan.
+4. *(Capture cards)* Disable **Enable HDCP** (`Settings → System → HDMI`) after launching your jailbreak.
+   - **DualSense:** `D-Pad` Navigate · `L1/R1` Tab (or Finish in Clean View) · `L-Stick` Orbit (or Move X/Y when unlocked) · `L3` Unlock Position · `R3` Recenter (unlocked) · `R-Stick` Aim Star · `L2/R2` Zoom · `✕` Select / Place Star · `△` Toggle Panel · `Touchpad` Zen Mode.
+   - Full build & control docs: [ps5/README.md](./ps5/README.md).
 
 ---
 
