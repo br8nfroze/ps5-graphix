@@ -1,4 +1,4 @@
-// GRAPHIX - Shared studio state, presets, and automotive finish definitions.
+// GRAPHIX - Shared studio state, presets, export config, custom fonts, and finishes.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
@@ -44,8 +44,45 @@ enum class MenuTab : int
     studio = 0,
     paint = 1,
     stars = 2,
-    audio = 3,
+    exporter = 3,
+    audio = 4,
+    count = 5,
+};
+
+enum class ExportFormat : int
+{
+    png = 0,
+    jpg = 1,
+    bmp = 2,
+    tga = 3,
+    gif = 4,
+    mp4 = 5,
+    count = 6,
+};
+
+enum class ExportBg : int
+{
+    match = 0,
+    oled = 1,
+    cybergrid = 2,
+    chroma = 3,
+    transparent = 4,
+    count = 5,
+};
+
+enum class ExportDest : int
+{
+    graphix = 0,   // /data/GRAPHIX/exports (or /download0 fallback)
+    liveshell = 1, // /data/LiveShell/video
+    usb = 2,       // /mnt/usb0/GRAPHIX
+    sandbox = 3,   // /download0/graphix/exports
     count = 4,
+};
+
+struct CustomFontEntry
+{
+    std::string name; // display name (filename stem)
+    std::string path; // full path to .ttf / .otf
 };
 
 struct FinishDef
@@ -110,7 +147,75 @@ constexpr const char *kSubjectNames[3] = {"3D Text", "Tesla Roadster", "Text + C
 constexpr const char *kFontStyleNames[3] = {"Y2K Wide", "Cybersigilism", "Neo-Tribal"};
 constexpr const char *kSpinModeNames[3] = {"Y-Turntable", "Y2K Wobble", "3D Tumble"};
 constexpr const char *kBgModeNames[3] = {"OLED Black", "Y2K Cyber Grid", "Chroma Green"};
-constexpr const char *kTabNames[4] = {"STUDIO", "PAINT", "STARS", "AUDIO"};
+constexpr const char *kTabNames[5] = {"STUDIO", "PAINT", "STARS", "EXPORT", "AUDIO"};
+
+constexpr const char *kExportFormatNames[6] = {
+    "PNG", "JPG", "BMP", "TGA", "GIF Loop", "MP4 Loop",
+};
+constexpr const char *kExportFormatExts[6] = {
+    ".png", ".jpg", ".bmp", ".tga", ".gif", ".mp4",
+};
+constexpr const char *kExportBgNames[5] = {
+    "Match Studio", "OLED Black", "Cyber Grid", "Chroma Green", "Transparent",
+};
+constexpr const char *kExportDestNames[4] = {
+    "GRAPHIX", "LiveShell", "USB Drive", "Sandbox",
+};
+constexpr int kExportDurations[3] = {2, 4, 6};
+
+inline bool export_is_animated(ExportFormat fmt)
+{
+    return fmt == ExportFormat::gif || fmt == ExportFormat::mp4;
+}
+
+inline bool export_supports_alpha(ExportFormat fmt)
+{
+    return fmt == ExportFormat::png || fmt == ExportFormat::tga;
+}
+
+struct ExportResDef
+{
+    const char *label;
+    int width;
+    int height;
+};
+
+inline int export_res_count(ExportFormat fmt)
+{
+    return export_is_animated(fmt) ? 3 : 4;
+}
+
+inline ExportResDef export_res_def(ExportFormat fmt, int index)
+{
+    static constexpr ExportResDef kStill[4] = {
+        {"1080p", 1920, 1080},
+        {"1440p", 2560, 1440},
+        {"4K UHD", 3840, 2160},
+        {"1080x1080", 1080, 1080},
+    };
+    static constexpr ExportResDef kGif[3] = {
+        {"480p", 854, 480},
+        {"720p", 1280, 720},
+        {"540x540", 540, 540},
+    };
+    static constexpr ExportResDef kMp4[3] = {
+        {"720p", 1280, 720},
+        {"1080p", 1920, 1080},
+        {"720x720", 720, 720},
+    };
+    if (fmt == ExportFormat::gif)
+        return kGif[(index % 3 + 3) % 3];
+    if (fmt == ExportFormat::mp4)
+        return kMp4[(index % 3 + 3) % 3];
+    return kStill[(index % 4 + 4) % 4];
+}
+
+inline int export_fps_value(ExportFormat fmt, int index)
+{
+    if (fmt == ExportFormat::gif)
+        return (index & 1) ? 24 : 15;
+    return (index & 1) ? 30 : 24;
+}
 
 struct StudioState
 {
@@ -118,6 +223,8 @@ struct StudioState
     std::string word = "GRAPHIX";
     int word_preset = 0;
     FontStyle font_style = FontStyle::y2k;
+    int custom_font_index = -1; // -1 = built-in font_style; >= 0 = index into custom_fonts
+    std::vector<CustomFontEntry> custom_fonts;
     bool text_dirty = true;
     bool roadster_loaded = false;
 
@@ -145,6 +252,28 @@ struct StudioState
     float star_size = 1.0f;
     std::vector<StarSparkle> stars;
 
+    // Export configuration & runtime status
+    ExportFormat export_format = ExportFormat::png;
+    int export_res_index = 0;
+    ExportBg export_bg = ExportBg::match;
+    int export_duration_index = 1; // 4s default
+    int export_fps_index = 0;      // 15 fps GIF / 24 fps MP4
+    ExportDest export_dest = ExportDest::graphix;
+    std::string export_filename; // empty = auto-generate
+    bool storage_elevated = false;
+    std::string storage_route = "none";
+    bool liveshell_available = false;
+    bool usb_available = false;
+    std::string default_exports_dir = "/download0/graphix/exports";
+    std::string default_fonts_dir = "/download0/graphix/fonts";
+
+    bool export_active = false;
+    int export_frame = 0;
+    int export_total_frames = 0;
+    std::string export_status_text;
+    std::string last_export_path;
+    std::string last_export_error;
+
     bool bgm_muted = false;
     float bgm_volume = 0.65f;
     bool sfx_enabled = true;
@@ -169,6 +298,10 @@ struct StudioState
     float toast_timer = 0.0f;
 
     bool request_ime = false;
+    bool request_export_name_ime = false;
+    bool request_rescan_fonts = false;
+    bool request_export_start = false;
+    bool request_export_cancel = false;
     bool request_quit = false;
     bool lightbar_dirty = true;
     bool rumble_pulse = false;
@@ -183,10 +316,38 @@ struct StudioState
         return static_cast<float>(rng_state & 0x00ffffffu) / static_cast<float>(0x01000000u);
     }
 
-    void show_toast(const std::string &msg, float seconds = 2.0f)
+    void show_toast(const std::string &msg, float seconds = 2.4f)
     {
         toast_text = msg;
         toast_timer = seconds;
+    }
+
+    std::string active_font_label() const
+    {
+        if (custom_font_index >= 0 &&
+            static_cast<std::size_t>(custom_font_index) < custom_fonts.size())
+            return custom_fonts[static_cast<std::size_t>(custom_font_index)].name;
+        return kFontStyleNames[static_cast<int>(font_style)];
+    }
+
+    std::string active_custom_font_path() const
+    {
+        if (custom_font_index >= 0 &&
+            static_cast<std::size_t>(custom_font_index) < custom_fonts.size())
+            return custom_fonts[static_cast<std::size_t>(custom_font_index)].path;
+        return {};
+    }
+
+    std::string export_dest_path() const
+    {
+        switch (export_dest)
+        {
+        case ExportDest::graphix:   return default_exports_dir;
+        case ExportDest::liveshell: return "/data/LiveShell/video";
+        case ExportDest::usb:       return "/mnt/usb0/GRAPHIX";
+        case ExportDest::sandbox:   return "/download0/graphix/exports";
+        default:                    return default_exports_dir;
+        }
     }
 
     void reset_stars()

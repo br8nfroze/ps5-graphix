@@ -4,14 +4,14 @@
   },
   "applicationCategoryType": 0,
   "applicationDrmType": "free",
-  "attribute": 1644167168,
+  "attribute": 0,
   "attribute2": 0,
-  "attribute3": 1048576,
+  "attribute3": 0,
   "conceptId": "99420",
   "contentBadgeType": 1,
   "contentId": "UP9000-PPSA99420_00-PS5GRAPHIX000000",
   "contentVersion": "02.000.000",
-  "downloadDataSize": 0,
+  "downloadDataSize": 256,
   "gameIntent": {
     "permittedIntents": [
       {

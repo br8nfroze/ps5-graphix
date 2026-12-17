@@ -48,11 +48,11 @@ is not linked into any PS5 application, runtime, or package artifact.
 
 ## PS5-Lapy-JB-Daemon integration
 
-The ProsperoStore build fetches
+The GRAPHIX build fetches
 [mpereiraesaa's PS5-Lapy-JB-Daemon](https://github.com/mpereiraesaa/PS5-Lapy-JB-Daemon)
-at commit `5b8397b9f2b5f12a7bc2f9c8745a00d1c2dd01ad`, invokes its unmodified
-`owned-helper` target for ProsperoStore's exact title and packages the
-generated helper ELF with Lapy's MIT license. The shared protocol header
+at commit `57fcc19b7f57e46c823d6f2a6c6233ebf3288079`, invokes its unmodified
+`owned-helper` target for `PPSA99420` (`APP_LAPY_HELPER=1`) and packages the
+generated `lapy.elf` helper with Lapy's MIT license. The shared protocol header
 published upstream is LGPL-2.1-or-later; this repository's application-side
 wire implementation is GPL-3.0-or-later.
 
@@ -103,6 +103,26 @@ No proprietary runtime module, encryption key, or game file is included.
 `src/third_party/cgltf/` contains the single-header [cgltf](https://github.com/jkuhlmann/cgltf)
 glTF 2.0 / GLB parser (Copyright (C) Johannes Kuhlmann), licensed under the MIT License.
 See `src/third_party/cgltf/LICENSE` for the full license text.
+
+## gif-h
+
+`src/third_party/gif/` contains the single-header [gif-h](https://github.com/charlietangora/gif-h)
+animated GIF writer (commit `05dd65662f03f10880070f1a673f271a267b2fe8`), released into the
+public domain under The Unlicense. See `src/third_party/gif/LICENSE`.
+
+## minih264 & minimp4
+
+- `src/third_party/minih264/` contains [minih264](https://github.com/lieff/minih264) `minih264e.h`
+  (commit `5d2b0058143ae225a7eb9664bba1f7324ab4a098`), dedicated to the public domain under
+  CC0 1.0 Universal. See `src/third_party/minih264/LICENSE`.
+- `src/third_party/minimp4/` contains [minimp4](https://github.com/lieff/minimp4) `minimp4.h`
+  (commit `67a67d0c5cd96c12131c52c067fe0db2a4fd123f`), dedicated to the public domain under
+  CC0 1.0 Universal. See `src/third_party/minimp4/LICENSE`.
+
+## stb (`stb_image`, `stb_image_write`, `stb_truetype`)
+
+`third_party/stb/` provides single-header image decoding/encoding and TrueType/OpenType outline
+parsing, dual-licensed under MIT / Public Domain (see `third_party/stb/IMAGE_SOURCE.json`).
 
 ## GRAPHIX application code & upstream stack
 

@@ -73,8 +73,21 @@ class Scene3D
     void rebuild_text(const StudioState &state);
     bool load_roadster_glb(const std::string &path);
 
+    struct RenderOptions
+    {
+        GLuint fbo = 0;           // 0 = use internal Scene3D FBO
+        int width = 0;
+        int height = 0;
+        bool transparent = false; // clear alpha=0, skip background & dust (PNG/TGA cutout)
+        bool seamless_loop = false;
+        float loop_phase = 0.0f;  // [0, 1) exact phase across a full seamless 360-deg loop
+    };
+
     // Renders background + 3D studio into the off-screen color texture (with 24-bit depth).
     void render(const StudioState &state);
+
+    // Renders into a caller-supplied FBO (used by Exporter for clean centered stills/loops).
+    void render_with_options(const StudioState &state, const RenderOptions &opts);
 
     GLuint color_texture() const { return color_tex_; }
     bool roadster_ready() const { return !roadster_parts_.empty(); }

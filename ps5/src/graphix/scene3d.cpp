@@ -6,6 +6,7 @@
 #include "cgltf/cgltf.h"
 #include "core/save_file.hpp"
 #include "gfx/gl_program.hpp"
+#include "graphix/font3d.hpp"
 #include "platform/ps5/system.hpp"
 
 #include <algorithm>
@@ -1332,6 +1333,18 @@ void Scene3D::release()
 
 void Scene3D::rebuild_text(const StudioState &state)
 {
+    const std::string custom_path = state.active_custom_font_path();
+    if (!custom_path.empty())
+    {
+        std::vector<Vertex3D> verts;
+        std::vector<std::uint32_t> indices;
+        if (font3d::build_word_mesh(custom_path, state.word, state.extrude_depth, verts, indices))
+        {
+            text_mesh_.upload(verts, indices);
+            return;
+        }
+        hui::sys::log("[GRAPHIX] falling back to built-in font style for '%s'", state.word.c_str());
+    }
     MeshBuilder mb;
     mb.build_word(state.word, state.font_style, state.extrude_depth);
     text_mesh_.upload(mb.verts, mb.indices);
@@ -1364,44 +1377,70 @@ void Scene3D::render(const StudioState &state)
 {
     if (fbo_ == 0)
         return;
+    RenderOptions opts;
+    opts.fbo = fbo_;
+    opts.width = width_;
+    opts.height = height_;
+    render_with_options(state, opts);
+}
 
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
-    glViewport(0, 0, width_, height_);
+void Scene3D::render_with_options(const StudioState &state, const RenderOptions &opts)
+{
+    const GLuint target_fbo = (opts.fbo != 0) ? opts.fbo : fbo_;
+    const int rw = (opts.width > 0) ? opts.width : width_;
+    const int rh = (opts.height > 0) ? opts.height : height_;
+    if (target_fbo == 0 || rw <= 0 || rh <= 0)
+        return;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo);
+    glViewport(0, 0, rw, rh);
     glDisable(GL_SCISSOR_TEST);
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClearColor(0.0f, 0.0f, 0.0f, opts.transparent ? 0.0f : 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    const float aspect = static_cast<float>(width_) / static_cast<float>(std::max(height_, 1));
+    const float aspect = static_cast<float>(rw) / static_cast<float>(std::max(rh, 1));
+    const float anim_time = opts.seamless_loop ? (opts.loop_phase * 4.0f) : state.elapsed;
+    const float loop_angle = opts.loop_phase * kTau;
 
-    // 1. Full-screen background
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
-    glUseProgram(bg_prog_);
-    glUniform1i(u_bg_mode_, static_cast<int>(state.bg_mode));
-    glUniform1f(u_bg_time_, state.elapsed);
-    glUniform1f(u_bg_aspect_, aspect);
-    glUniform3f(u_bg_accent_, state.rim1.x, state.rim1.y, state.rim1.z);
-    glBindVertexArray(dummy_vao_);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    // 1. Full-screen background (skipped when exporting transparent alpha)
+    if (!opts.transparent)
+    {
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_BLEND);
+        glUseProgram(bg_prog_);
+        glUniform1i(u_bg_mode_, static_cast<int>(state.bg_mode));
+        glUniform1f(u_bg_time_, anim_time);
+        glUniform1f(u_bg_aspect_, aspect);
+        glUniform3f(u_bg_accent_, state.rim1.x, state.rim1.y, state.rim1.z);
+        glBindVertexArray(dummy_vao_);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
 
-    // Camera setup (centers subject inside the open left 1396px viewport when sidebar is open)
-    const float panel_shift = state.cam_distance * 0.186f * state.panel_anim;
-    const Vec3 cam_pos = {panel_shift, 0.15f, state.cam_distance};
+    // Camera setup (centers subject inside the open left viewport when sidebar is open;
+    // pulls back slightly on narrow/square 1:1 exports so wide logos + rings never clip).
+    float cam_dist = state.cam_distance;
+    if (aspect < 1.45f)
+        cam_dist *= (1.50f / std::max(aspect, 0.5f));
+    const float panel_shift = cam_dist * 0.198f * state.panel_anim;
+    const Vec3 cam_pos = {panel_shift, 0.15f, cam_dist};
     const Vec3 target = {panel_shift, 0.0f, 0.0f};
     const Mat4 proj = Mat4::perspective(radians(42.0f), aspect, 0.1f, 100.0f);
     const Mat4 view = Mat4::look_at(cam_pos, target, {0.0f, 1.0f, 0.0f});
 
-    // 2. Ambient starfield dust (skip in chroma green mode)
-    if (state.show_dust && state.bg_mode != BgMode::chroma && dust_count_ > 0)
+    // 2. Ambient starfield dust (skip in chroma green and transparent cutout modes)
+    if (state.show_dust && !opts.transparent && state.bg_mode != BgMode::chroma && dust_count_ > 0)
     {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glEnable(GL_PROGRAM_POINT_SIZE);
         glUseProgram(dust_prog_);
-        const Mat4 mvp = proj * view * Mat4::rotation_y(state.elapsed * 0.04f);
+        const float dust_rot =
+            opts.seamless_loop ? (std::sin(loop_angle) * 0.12f) : (state.elapsed * 0.04f);
+        const Mat4 mvp = proj * view * Mat4::rotation_y(dust_rot);
         glUniformMatrix4fv(u_dust_mvp_, 1, GL_FALSE, mvp.m);
-        glUniform1f(u_dust_time_, state.elapsed);
+        const float dust_t = opts.seamless_loop ? (loop_angle * 2.0f / 2.2f) : state.elapsed;
+        glUniform1f(u_dust_time_, dust_t);
         glBindVertexArray(dust_vao_);
         glDrawArrays(GL_POINTS, 0, dust_count_);
         glDisable(GL_BLEND);
@@ -1409,7 +1448,32 @@ void Scene3D::render(const StudioState &state)
 
     // 3. Root 3D Pivot Transform
     Mat4 pivot = Mat4::scaling(state.scale);
-    if (state.spin_mode == SpinMode::turntable)
+    if (opts.seamless_loop)
+    {
+        const float dir = (state.spin_speed >= 0.0f) ? 1.0f : -1.0f;
+        const float turns =
+            static_cast<float>(std::max(1, static_cast<int>(std::round(std::fabs(state.spin_speed) * 0.9f))));
+        const float a = loop_angle;
+        if (state.spin_mode == SpinMode::turntable)
+        {
+            pivot = pivot * Mat4::rotation_x(state.orbit.x + std::sin(a) * 0.035f) *
+                    Mat4::rotation_y(state.orbit.y + state.spin_y + dir * a * turns) *
+                    Mat4::rotation_z(std::cos(a) * 0.025f);
+        }
+        else if (state.spin_mode == SpinMode::wobble)
+        {
+            pivot = pivot * Mat4::rotation_x(state.orbit.x + std::sin(a) * 0.24f) *
+                    Mat4::rotation_y(state.orbit.y + state.spin_y + dir * a * turns) *
+                    Mat4::rotation_z(std::cos(a) * 0.16f);
+        }
+        else
+        {
+            pivot = pivot * Mat4::rotation_x(state.orbit.x + state.spin_x + dir * a) *
+                    Mat4::rotation_y(state.orbit.y + state.spin_y + dir * a * turns) *
+                    Mat4::rotation_z(state.spin_z + dir * a);
+        }
+    }
+    else if (state.spin_mode == SpinMode::turntable)
     {
         pivot = pivot * Mat4::rotation_x(state.orbit.x + std::sin(state.elapsed * 1.4f) * 0.035f) *
                 Mat4::rotation_y(state.orbit.y + state.spin_y) *
@@ -1466,8 +1530,8 @@ void Scene3D::render(const StudioState &state)
             Mat4 pm = car_base;
             if (part.wheel_index >= 0)
             {
-                pm = car_base * Mat4::translation(part.wheel_pivot) *
-                     Mat4::rotation_x(state.wheel_angle);
+                const float wa = opts.seamless_loop ? (loop_angle * 2.0f) : state.wheel_angle;
+                pm = car_base * Mat4::translation(part.wheel_pivot) * Mat4::rotation_x(wa);
             }
             draw_mesh(part.mesh, pm, part.role, state, {}, false);
         }
@@ -1478,7 +1542,8 @@ void Scene3D::render(const StudioState &state)
 
     if (state.show_rings)
     {
-        const Mat4 rm = pivot * Mat4::rotation_z(state.elapsed * 0.35f);
+        const float ra = opts.seamless_loop ? loop_angle : (state.elapsed * 0.35f);
+        const Mat4 rm = pivot * Mat4::rotation_z(ra);
         draw_mesh(rings_mesh_, rm, MatRole::paint, state, {}, false);
     }
 
@@ -1486,8 +1551,12 @@ void Scene3D::render(const StudioState &state)
     {
         for (const auto &s : state.stars)
         {
-            const float pulse = 0.82f + std::sin(state.elapsed * 3.4f + s.phase) * 0.28f;
-            const float rz = std::sin(state.elapsed * 1.8f + s.phase) * 0.22f;
+            const float pulse = opts.seamless_loop
+                                    ? (0.82f + std::sin(loop_angle * 2.0f + s.phase) * 0.28f)
+                                    : (0.82f + std::sin(state.elapsed * 3.4f + s.phase) * 0.28f);
+            const float rz = opts.seamless_loop
+                                 ? (std::sin(loop_angle + s.phase) * 0.22f)
+                                 : (std::sin(state.elapsed * 1.8f + s.phase) * 0.22f);
             const Mat4 sm = pivot * Mat4::translation(s.pos) * Mat4::rotation_z(rz) *
                             Mat4::scaling(s.scale * pulse);
             draw_mesh(star_mesh_, sm, MatRole::star, state, {}, false);

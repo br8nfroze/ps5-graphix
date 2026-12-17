@@ -137,11 +137,12 @@ int StudioUI::row_count_for_tab(MenuTab tab)
 {
     switch (tab)
     {
-    case MenuTab::studio: return 10;
-    case MenuTab::paint:  return 8;
-    case MenuTab::stars:  return 12;
-    case MenuTab::audio:  return 7;
-    default:              return 0;
+    case MenuTab::studio:   return 11;
+    case MenuTab::paint:    return 8;
+    case MenuTab::stars:    return 12;
+    case MenuTab::exporter: return 8;
+    case MenuTab::audio:    return 7;
+    default:                return 0;
     }
 }
 
@@ -167,28 +168,44 @@ void StudioUI::adjust_row(StudioState &s, int dir, std::vector<CueEvent> &cues)
             emit(cues, Cue::slider);
             break;
         case 3:
-            s.font_style = static_cast<FontStyle>((static_cast<int>(s.font_style) + dir + 3) % 3);
+        {
+            const int custom_count = static_cast<int>(s.custom_fonts.size());
+            const int total = 3 + custom_count;
+            const int cur = (s.custom_font_index >= 0) ? (3 + s.custom_font_index)
+                                                       : static_cast<int>(s.font_style);
+            const int next = (cur + dir + total) % total;
+            if (next < 3)
+            {
+                s.custom_font_index = -1;
+                s.font_style = static_cast<FontStyle>(next);
+            }
+            else
+            {
+                s.custom_font_index = next - 3;
+            }
             s.text_dirty = true;
+            s.show_toast("Font: " + s.active_font_label());
             emit(cues, Cue::select);
             break;
-        case 4:
+        }
+        case 5:
             s.spin_mode = static_cast<SpinMode>((static_cast<int>(s.spin_mode) + dir + 3) % 3);
             emit(cues, Cue::select);
             break;
-        case 5:
+        case 6:
             s.spin_speed = clampf(std::round((s.spin_speed + fd * 0.2f) * 10.0f) / 10.0f, -4.0f, 4.0f);
             emit(cues, Cue::slider, 0.9f + (s.spin_speed + 4.0f) * 0.04f);
             break;
-        case 6:
+        case 7:
             s.extrude_depth = clampf(s.extrude_depth + fd * 0.05f, 0.15f, 1.20f);
             s.text_dirty = true;
             emit(cues, Cue::slider);
             break;
-        case 7:
+        case 8:
             s.scale = clampf(s.scale + fd * 0.05f, 0.40f, 1.80f);
             emit(cues, Cue::slider);
             break;
-        case 8:
+        case 9:
             s.bg_mode = static_cast<BgMode>((static_cast<int>(s.bg_mode) + dir + 3) % 3);
             emit(cues, Cue::select);
             break;
@@ -260,6 +277,61 @@ void StudioUI::adjust_row(StudioState &s, int dir, std::vector<CueEvent> &cues)
             break;
         }
     }
+    else if (s.active_tab == MenuTab::exporter)
+    {
+        switch (s.focus_row)
+        {
+        case 0:
+        {
+            const int n = static_cast<int>(ExportFormat::count);
+            s.export_format =
+                static_cast<ExportFormat>((static_cast<int>(s.export_format) + dir + n) % n);
+            s.export_res_index = 0;
+            s.show_toast(std::string("Format: ") +
+                         kExportFormatNames[static_cast<int>(s.export_format)]);
+            emit(cues, Cue::select);
+            break;
+        }
+        case 1:
+        {
+            const int rc = export_res_count(s.export_format);
+            s.export_res_index = (s.export_res_index + dir + rc) % rc;
+            emit(cues, Cue::select);
+            break;
+        }
+        case 2:
+        {
+            const int bc = static_cast<int>(ExportBg::count);
+            s.export_bg = static_cast<ExportBg>((static_cast<int>(s.export_bg) + dir + bc) % bc);
+            emit(cues, Cue::select);
+            break;
+        }
+        case 3:
+            if (export_is_animated(s.export_format))
+            {
+                s.export_duration_index = (s.export_duration_index + dir + 3) % 3;
+                emit(cues, Cue::select);
+            }
+            break;
+        case 4:
+            if (export_is_animated(s.export_format))
+            {
+                s.export_fps_index = (s.export_fps_index + dir + 2) % 2;
+                emit(cues, Cue::select);
+            }
+            break;
+        case 5:
+        {
+            const int dc = static_cast<int>(ExportDest::count);
+            s.export_dest =
+                static_cast<ExportDest>((static_cast<int>(s.export_dest) + dir + dc) % dc);
+            emit(cues, Cue::select);
+            break;
+        }
+        default:
+            break;
+        }
+    }
     else if (s.active_tab == MenuTab::audio)
     {
         switch (s.focus_row)
@@ -289,7 +361,13 @@ void StudioUI::activate_row(StudioState &s, std::vector<CueEvent> &cues)
             emit(cues, Cue::modal_open);
             return;
         }
-        if (s.focus_row == 9)
+        if (s.focus_row == 4)
+        {
+            s.request_rescan_fonts = true;
+            emit(cues, Cue::select);
+            return;
+        }
+        if (s.focus_row == 10)
         {
             s.reset_camera();
             s.show_toast("Camera reset");
@@ -355,6 +433,22 @@ void StudioUI::activate_row(StudioState &s, std::vector<CueEvent> &cues)
             break;
         }
     }
+    else if (s.active_tab == MenuTab::exporter)
+    {
+        if (s.focus_row == 6)
+        {
+            s.request_export_name_ime = true;
+            emit(cues, Cue::modal_open);
+            return;
+        }
+        if (s.focus_row == 7)
+        {
+            s.request_export_start = true;
+            emit(cues, Cue::modal_open);
+            return;
+        }
+        adjust_row(s, 1, cues);
+    }
     else if (s.active_tab == MenuTab::audio)
     {
         if (s.focus_row == 5)
@@ -376,6 +470,20 @@ void StudioUI::activate_row(StudioState &s, std::vector<CueEvent> &cues)
 void StudioUI::update(StudioState &s, const hui::InputFrame &input, float dt,
                       std::vector<CueEvent> &cues)
 {
+    if (s.toast_timer > 0.0f)
+        s.toast_timer = std::max(0.0f, s.toast_timer - dt);
+
+    // While an export is running, lock controls except Circle to cancel cleanly.
+    if (s.export_active)
+    {
+        if (input.is_pressed(Action::back))
+        {
+            s.request_export_cancel = true;
+            emit(cues, Cue::back);
+        }
+        return;
+    }
+
     s.elapsed += dt;
     s.spin_y += dt * s.spin_speed;
     if (s.spin_mode == SpinMode::tumble)
@@ -384,9 +492,6 @@ void StudioUI::update(StudioState &s, const hui::InputFrame &input, float dt,
         s.spin_z += dt * s.spin_speed * 0.25f;
     }
     s.wheel_angle += dt * s.spin_speed * 1.6f;
-
-    if (s.toast_timer > 0.0f)
-        s.toast_timer = std::max(0.0f, s.toast_timer - dt);
 
     // Toggle sidebar with Triangle or Options
     if (input.is_pressed(Action::north) || input.is_pressed(Action::menu))
@@ -428,15 +533,17 @@ void StudioUI::update(StudioState &s, const hui::InputFrame &input, float dt,
     if (s.panel_open && !s.zen_mode)
     {
         // Switch tabs with L1 / R1
+        constexpr int kTabs = static_cast<int>(MenuTab::count);
         if (input.is_pressed(Action::page_next))
         {
-            s.active_tab = static_cast<MenuTab>((static_cast<int>(s.active_tab) + 1) % 4);
+            s.active_tab = static_cast<MenuTab>((static_cast<int>(s.active_tab) + 1) % kTabs);
             s.focus_row = 0;
             emit(cues, Cue::tab, 1.05f);
         }
         if (input.is_pressed(Action::page_prev))
         {
-            s.active_tab = static_cast<MenuTab>((static_cast<int>(s.active_tab) + 3) % 4);
+            s.active_tab =
+                static_cast<MenuTab>((static_cast<int>(s.active_tab) + kTabs - 1) % kTabs);
             s.focus_row = 0;
             emit(cues, Cue::tab, 0.95f);
         }
@@ -545,10 +652,13 @@ void StudioUI::update(StudioState &s, const hui::InputFrame &input, float dt,
 void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
                     std::uint32_t glass_texture, std::uint32_t icon_texture) const
 {
-    if (s.zen_mode)
+    const Color accent = accent_from_state(s);
+
+    if (s.zen_mode && !s.export_active)
         return;
 
-    const Color accent = accent_from_state(s);
+    if (!s.zen_mode)
+    {
 
     // ---------------------------------------------------------------------
     // 1. Top-Left Brand & Status Pill
@@ -619,8 +729,8 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
     // ---------------------------------------------------------------------
     if (s.panel_anim > 0.01f)
     {
-        const float slide_x = (1.0f - s.panel_anim) * 560.0f;
-        const Rect panel = {1396.0f + slide_x, 36.0f, 480.0f, 906.0f};
+        const float slide_x = (1.0f - s.panel_anim) * 580.0f;
+        const Rect panel = {1356.0f + slide_x, 36.0f, 520.0f, 906.0f};
 
         list.push_opacity(clampf(s.panel_anim * 1.15f, 0.0f, 1.0f));
         list.shadow(panel, 28.0f, 36.0f, Color{0.0f, 0.0f, 0.0f, 0.60f});
@@ -634,12 +744,13 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
         hui::ui::text(list, fonts.mono, "PPSA99420 \xC2\xB7 GL4.6", panel.x + panel.w - 26.0f,
                       panel.y + 41.0f, 15.0f, Color{0.62f, 0.66f, 0.76f, 0.85f}, Align::right);
 
-        // 4-Tab Bar (STUDIO | PAINT | STARS | AUDIO)
-        const Rect tab_bar = {panel.x + 22.0f, panel.y + 62.0f, panel.w - 44.0f, 44.0f};
+        // 5-Tab Bar (STUDIO | PAINT | STARS | EXPORT | AUDIO)
+        const Rect tab_bar = {panel.x + 20.0f, panel.y + 62.0f, panel.w - 40.0f, 44.0f};
         list.bordered_rect(tab_bar, 14.0f, Color{0.0f, 0.0f, 0.0f, 0.35f}, 1.0f,
                            Color{1.0f, 1.0f, 1.0f, 0.10f});
-        const float tab_w = (tab_bar.w - 8.0f) * 0.25f;
-        for (int i = 0; i < 4; ++i)
+        constexpr int kTabs = static_cast<int>(MenuTab::count);
+        const float tab_w = (tab_bar.w - 8.0f) / static_cast<float>(kTabs);
+        for (int i = 0; i < kTabs; ++i)
         {
             const bool active = (static_cast<int>(s.active_tab) == i);
             const Rect tr = {tab_bar.x + 4.0f + tab_w * static_cast<float>(i), tab_bar.y + 4.0f,
@@ -647,13 +758,13 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
             if (active)
             {
                 list.rounded_rect(tr, 10.0f, Color{1.0f, 1.0f, 1.0f, 0.96f});
-                hui::ui::text(list, fonts.semibold, kTabNames[i], tr.cx(), tr.cy() + 5.5f, 16.0f,
-                              Color{0.04f, 0.04f, 0.07f, 1.0f}, Align::center, 1.2f);
+                hui::ui::text(list, fonts.semibold, kTabNames[i], tr.cx(), tr.cy() + 5.0f, 14.5f,
+                              Color{0.04f, 0.04f, 0.07f, 1.0f}, Align::center, 0.7f);
             }
             else
             {
-                hui::ui::text(list, fonts.semibold, kTabNames[i], tr.cx(), tr.cy() + 5.5f, 16.0f,
-                              Color{0.72f, 0.75f, 0.84f, 0.88f}, Align::center, 1.2f);
+                hui::ui::text(list, fonts.semibold, kTabNames[i], tr.cx(), tr.cy() + 5.0f, 14.5f,
+                              Color{0.72f, 0.75f, 0.84f, 0.88f}, Align::center, 0.7f);
             }
         }
 
@@ -664,8 +775,8 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
 
         if (s.active_tab == MenuTab::studio)
         {
-            constexpr float rh = 60.0f;
-            constexpr float gap = 10.0f;
+            constexpr float rh = 55.0f;
+            constexpr float gap = 8.0f;
             auto row = [&](int i) -> Rect {
                 const Rect r = {rx, ry, rw, rh};
                 ry += rh + gap;
@@ -678,22 +789,31 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
                             s.word.empty() ? "Type..." : s.word.c_str(), s.focus_row == 1, accent);
             draw_stepper_row(list, fonts, row(2), "Word Preset", kWordPresets[s.word_preset],
                              s.focus_row == 2, accent);
-            draw_stepper_row(list, fonts, row(3), "Font Style",
-                             kFontStyleNames[static_cast<int>(s.font_style)], s.focus_row == 3, accent);
-            draw_stepper_row(list, fonts, row(4), "Spin Axis",
-                             kSpinModeNames[static_cast<int>(s.spin_mode)], s.focus_row == 4, accent);
+            const std::string font_lbl = s.active_font_label();
+            draw_stepper_row(list, fonts, row(3),
+                             s.custom_font_index >= 0 ? "Custom Font" : "Font Style",
+                             font_lbl.c_str(), s.focus_row == 3, accent);
+            char fbadge[32];
+            if (s.custom_fonts.empty())
+                std::snprintf(fbadge, sizeof(fbadge), "Rescan");
+            else
+                std::snprintf(fbadge, sizeof(fbadge), "%zu loaded", s.custom_fonts.size());
+            draw_button_row(list, fonts, row(4), "Import .TTF / .OTF", fbadge, s.focus_row == 4,
+                            accent);
+            draw_stepper_row(list, fonts, row(5), "Spin Axis",
+                             kSpinModeNames[static_cast<int>(s.spin_mode)], s.focus_row == 5, accent);
             std::snprintf(buf, sizeof(buf), "%.1fx", s.spin_speed);
-            draw_slider_row(list, fonts, row(5), "Spin Speed", (s.spin_speed + 4.0f) / 8.0f, buf,
-                            s.focus_row == 5, accent, accent);
-            std::snprintf(buf, sizeof(buf), "%.2f", s.extrude_depth);
-            draw_slider_row(list, fonts, row(6), "3D Depth", (s.extrude_depth - 0.15f) / 1.05f, buf,
+            draw_slider_row(list, fonts, row(6), "Spin Speed", (s.spin_speed + 4.0f) / 8.0f, buf,
                             s.focus_row == 6, accent, accent);
-            std::snprintf(buf, sizeof(buf), "%.2fx", s.scale);
-            draw_slider_row(list, fonts, row(7), "Scale", (s.scale - 0.40f) / 1.40f, buf,
+            std::snprintf(buf, sizeof(buf), "%.2f", s.extrude_depth);
+            draw_slider_row(list, fonts, row(7), "3D Depth", (s.extrude_depth - 0.15f) / 1.05f, buf,
                             s.focus_row == 7, accent, accent);
-            draw_stepper_row(list, fonts, row(8), "Background",
-                             kBgModeNames[static_cast<int>(s.bg_mode)], s.focus_row == 8, accent);
-            draw_button_row(list, fonts, row(9), "Reset Camera Angle", "Reset", s.focus_row == 9,
+            std::snprintf(buf, sizeof(buf), "%.2fx", s.scale);
+            draw_slider_row(list, fonts, row(8), "Scale", (s.scale - 0.40f) / 1.40f, buf,
+                            s.focus_row == 8, accent, accent);
+            draw_stepper_row(list, fonts, row(9), "Background",
+                             kBgModeNames[static_cast<int>(s.bg_mode)], s.focus_row == 9, accent);
+            draw_button_row(list, fonts, row(10), "Reset Camera Angle", "Reset", s.focus_row == 10,
                             accent);
         }
         else if (s.active_tab == MenuTab::paint)
@@ -736,7 +856,7 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
             // 8 circular color swatch dots
             for (int i = 0; i < kColorPresetCount; ++i)
             {
-                const float sx = rx + 24.0f + static_cast<float>(i) * 55.0f;
+                const float sx = rx + 26.0f + static_cast<float>(i) * 60.0f;
                 const float sy = ry + 14.0f;
                 if (i == s.color_preset)
                     list.ring(sx, sy, 15.0f, 2.2f, Color{1, 1, 1, 0.95f});
@@ -806,6 +926,126 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
             draw_button_row(list, fonts, row(), "Clear All Stars", "Clear", s.focus_row == 11,
                             accent, true);
         }
+        else if (s.active_tab == MenuTab::exporter)
+        {
+            constexpr float rh = 54.0f;
+            constexpr float gap = 8.0f;
+            auto row = [&]() -> Rect {
+                const Rect r = {rx, ry, rw, rh};
+                ry += rh + gap;
+                return r;
+            };
+            const int fi = static_cast<int>(s.export_format);
+            const bool anim = export_is_animated(s.export_format);
+            draw_stepper_row(list, fonts, row(), "Format", kExportFormatNames[fi],
+                             s.focus_row == 0, accent);
+
+            // 6-format visual chip strip
+            static constexpr const char *kShortFmt[6] = {"PNG", "JPG", "BMP", "TGA", "GIF", "MP4"};
+            const float cw = (rw - 25.0f) / 6.0f;
+            for (int i = 0; i < 6; ++i)
+            {
+                const Rect chip = {rx + i * (cw + 5.0f), ry, cw, 30.0f};
+                const bool sel = (i == fi);
+                list.bordered_rect(chip, 8.0f,
+                                   sel ? accent.with_alpha(0.36f) : Color{1, 1, 1, 0.04f},
+                                   sel ? 1.5f : 1.0f,
+                                   sel ? Color{1, 1, 1, 0.92f} : Color{1, 1, 1, 0.08f});
+                hui::ui::text(list, sel ? fonts.semibold : fonts.regular, kShortFmt[i], chip.cx(),
+                              chip.cy() + 4.5f, 14.0f,
+                              sel ? Color{1, 1, 1, 1} : Color{0.72f, 0.75f, 0.84f, 0.86f},
+                              Align::center);
+            }
+            ry += 38.0f;
+
+            const ExportResDef res = export_res_def(s.export_format, s.export_res_index);
+            std::snprintf(buf, sizeof(buf), "%s", res.label);
+            draw_stepper_row(list, fonts, row(), "Resolution", buf, s.focus_row == 1, accent);
+
+            const char *bg_lbl = kExportBgNames[static_cast<int>(s.export_bg)];
+            std::string bg_val = bg_lbl;
+            if (s.export_bg == ExportBg::transparent && !export_supports_alpha(s.export_format))
+                bg_val = "OLED (no alpha)";
+            draw_stepper_row(list, fonts, row(), "Background", bg_val.c_str(), s.focus_row == 2,
+                             accent);
+
+            if (anim)
+                std::snprintf(buf, sizeof(buf), "%ds (360\xC2\xB0)",
+                              kExportDurations[s.export_duration_index]);
+            else
+                std::snprintf(buf, sizeof(buf), "Still frame");
+            draw_stepper_row(list, fonts, row(), "Loop Duration", buf, s.focus_row == 3, accent);
+
+            if (anim)
+                std::snprintf(buf, sizeof(buf), "%d fps",
+                              export_fps_value(s.export_format, s.export_fps_index));
+            else
+                std::snprintf(buf, sizeof(buf), "1 frame");
+            draw_stepper_row(list, fonts, row(), "Frame Rate", buf, s.focus_row == 4, accent);
+
+            std::string dest_lbl = kExportDestNames[static_cast<int>(s.export_dest)];
+            if (s.export_dest == ExportDest::usb && !s.usb_available)
+                dest_lbl = "USB (none)";
+            else if (s.export_dest == ExportDest::liveshell && !s.storage_elevated)
+                dest_lbl = "LiveShell (locked)";
+            draw_stepper_row(list, fonts, row(), "Save To", dest_lbl.c_str(), s.focus_row == 5,
+                             accent);
+
+            std::string fn_badge = s.export_filename.empty() ? "Auto" : s.export_filename;
+            if (fn_badge.size() > 16)
+                fn_badge = fn_badge.substr(0, 15) + "...";
+            draw_button_row(list, fonts, row(), "Filename", fn_badge.c_str(), s.focus_row == 6,
+                            accent);
+
+            std::snprintf(buf, sizeof(buf), "%s %s", anim ? "Render" : "Save", kShortFmt[fi]);
+            draw_button_row(list, fonts, row(), "Export Clean Frame / Loop", buf, s.focus_row == 7,
+                            accent);
+
+            // Compact destination & status card
+            const Rect info = {rx, ry + 6.0f, rw, 158.0f};
+            list.bordered_rect(info, 16.0f, Color{1, 1, 1, 0.03f}, 1.0f, Color{1, 1, 1, 0.08f});
+            std::string dest_path = s.export_dest_path();
+            if (dest_path.size() > 38)
+                dest_path = dest_path.substr(0, 37) + "...";
+            hui::ui::text(list, fonts.mono, dest_path.c_str(), info.x + 16.0f, info.y + 30.0f,
+                          14.5f, Color{0.96f, 0.97f, 1.0f, 0.94f});
+
+            std::snprintf(buf, sizeof(buf), "Storage: %s (%s)",
+                          s.storage_elevated ? "Unlocked" : "Sandbox", s.storage_route.c_str());
+            hui::ui::text(list, fonts.regular, buf, info.x + 16.0f, info.y + 56.0f, 15.0f,
+                          s.storage_elevated ? Color{0.48f, 0.94f, 0.66f, 0.95f}
+                                             : Color{1.0f, 0.78f, 0.42f, 0.95f});
+
+            std::string fhint = "Fonts: " + s.default_fonts_dir;
+            if (fhint.size() > 42)
+                fhint = fhint.substr(0, 41) + "...";
+            hui::ui::text(list, fonts.mono, fhint.c_str(), info.x + 16.0f, info.y + 82.0f, 13.5f,
+                          Color{0.68f, 0.72f, 0.82f, 0.88f});
+            hui::ui::text(list, fonts.regular,
+                          "HUD is hidden automatically during export.", info.x + 16.0f,
+                          info.y + 106.0f, 14.0f, Color{0.64f, 0.68f, 0.78f, 0.82f});
+
+            if (!s.last_export_error.empty())
+            {
+                std::string em = s.last_export_error;
+                if (em.size() > 44) em.resize(44);
+                hui::ui::text(list, fonts.semibold, em.c_str(), info.x + 16.0f, info.y + 136.0f,
+                              14.0f, Color{1.0f, 0.48f, 0.52f, 0.96f});
+            }
+            else if (!s.export_status_text.empty())
+            {
+                std::string sm = s.export_status_text;
+                if (sm.size() > 44) sm.resize(44);
+                hui::ui::text(list, fonts.semibold, sm.c_str(), info.x + 16.0f, info.y + 136.0f,
+                              14.0f, accent.with_alpha(0.95f));
+            }
+            else
+            {
+                hui::ui::text(list, fonts.regular,
+                              "PNG/TGA support true Transparent alpha.", info.x + 16.0f,
+                              info.y + 136.0f, 14.0f, Color{0.68f, 0.72f, 0.82f, 0.82f});
+            }
+        }
         else if (s.active_tab == MenuTab::audio)
         {
             constexpr float rh = 62.0f;
@@ -835,7 +1075,7 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
             // Footer summary card
             const Rect info = {rx, ry + 16.0f, rw, 154.0f};
             list.bordered_rect(info, 16.0f, Color{1, 1, 1, 0.03f}, 1.0f, Color{1, 1, 1, 0.08f});
-            hui::ui::text(list, fonts.semibold, "GRAPHIX  v2.0  (Native PS5)", info.x + 18.0f,
+            hui::ui::text(list, fonts.semibold, "GRAPHIX  v2.1  (Native PS5)", info.x + 18.0f,
                           info.y + 34.0f, 18.0f, Color{1, 1, 1, 0.94f});
             hui::ui::text(list, fonts.regular, "OpenGL 4.6 Core \xC2\xB7 GLSL 4.60 \xC2\xB7 No WebView",
                           info.x + 18.0f, info.y + 62.0f, 16.0f, accent.with_alpha(0.92f));
@@ -893,6 +1133,51 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
                            Color{1, 1, 1, 0.16f});
         const GlyphStyle gs = GlyphStyle::dark();
         hui::ui::draw_hints(list, fonts, gs, hints, count, bar.x + 28.0f, false, hl);
+    }
+    } // end if (!s.zen_mode)
+
+    // ---------------------------------------------------------------------
+    // 5. Active Export Progress Modal (centered, stays visible during encode)
+    // ---------------------------------------------------------------------
+    if (s.export_active)
+    {
+        list.rounded_rect({0.0f, 0.0f, 1920.0f, 1080.0f}, 0.0f, Color{0.0f, 0.0f, 0.0f, 0.48f});
+        const Rect card = {660.0f, 438.0f, 600.0f, 204.0f};
+        list.shadow(card, 28.0f, 40.0f, Color{0.0f, 0.0f, 0.0f, 0.70f});
+        list.glass(glass_texture, card, 28.0f, Color{0.06f, 0.07f, 0.12f, 0.86f});
+        list.bordered_rect(card, 28.0f, Color{0.03f, 0.04f, 0.08f, 0.45f}, 1.5f,
+                           accent.with_alpha(0.75f));
+
+        char title[64];
+        std::snprintf(title, sizeof(title), "EXPORTING  %s",
+                      kExportFormatNames[static_cast<int>(s.export_format)]);
+        hui::ui::text(list, fonts.display, title, card.cx(), card.y + 52.0f, 22.0f,
+                      Color{1.0f, 1.0f, 1.0f, 0.98f}, Align::center, 3.0f);
+
+        const float pct = (s.export_total_frames > 0)
+                              ? clampf(static_cast<float>(s.export_frame) /
+                                           static_cast<float>(s.export_total_frames),
+                                       0.0f, 1.0f)
+                              : 0.0f;
+        hui::ui::text(list, fonts.regular, s.export_status_text.c_str(), card.x + 36.0f,
+                      card.y + 96.0f, 18.0f, Color{0.84f, 0.87f, 0.94f, 0.95f});
+        char pbuf[16];
+        std::snprintf(pbuf, sizeof(pbuf), "%d%%", static_cast<int>(std::round(pct * 100.0f)));
+        hui::ui::text(list, fonts.mono, pbuf, card.x + card.w - 36.0f, card.y + 96.0f, 18.0f,
+                      accent.with_alpha(0.98f), Align::right);
+
+        const Rect track = {card.x + 36.0f, card.y + 118.0f, card.w - 72.0f, 14.0f};
+        list.rounded_rect(track, 7.0f, Color{1.0f, 1.0f, 1.0f, 0.14f});
+        if (pct > 0.005f)
+        {
+            const Rect fill = {track.x, track.y, std::max(14.0f, track.w * pct), track.h};
+            list.glow(fill, 7.0f, 10.0f, accent.with_alpha(0.35f));
+            list.rounded_rect(fill, 7.0f, accent);
+        }
+
+        hui::ui::text(list, fonts.regular,
+                      "Press Circle to cancel   \xC2\xB7   Do not close the app", card.cx(),
+                      card.y + 168.0f, 15.5f, Color{0.68f, 0.72f, 0.82f, 0.86f}, Align::center);
     }
 }
 

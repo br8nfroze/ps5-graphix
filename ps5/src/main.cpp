@@ -1,5 +1,5 @@
 // GRAPHIX (PPSA99420) - Native PS5 OpenGL 4.6 Core application entry point.
-// Built on ps5-native-app-boilerplate & ps5-opengl (no WebView, single eboot.bin).
+// Built on ps5-native-app-boilerplate & ps5-opengl (no WebView, ProsperoStore stack).
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "audio/cues.hpp"
@@ -12,8 +12,11 @@
 #include "gfx/draw_list.hpp"
 #include "gfx/font.hpp"
 #include "gfx/renderer.hpp"
+#include "graphix/exporter.hpp"
+#include "graphix/font3d.hpp"
 #include "graphix/scene3d.hpp"
 #include "graphix/state.hpp"
+#include "graphix/storage_unlock.hpp"
 #include "graphix/studio_ui.hpp"
 #include "platform/ps5/audio_out.hpp"
 #include "platform/ps5/display_egl.hpp"
@@ -26,6 +29,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -64,14 +68,56 @@ struct LoadedFonts
     }
 };
 
-std::string resolve_app_root()
+enum class ImeTarget
 {
-    std::string probe;
-    if (hui::save::read_file("/app0/assets/fonts/inter-regular.huifont", &probe, 64))
-        return "/app0";
-    if (hui::save::read_file("/data/homebrew/PPSA99420/assets/fonts/inter-regular.huifont", &probe, 64))
-        return "/data/homebrew/PPSA99420";
-    return "/app0";
+    none,
+    word,
+    export_name,
+};
+
+void rescan_custom_fonts(graphix::StudioState &state, const graphix::storage::Roots &roots,
+                         bool notify)
+{
+    const std::string prev_path = state.active_custom_font_path();
+    graphix::font3d::clear_cache();
+    std::vector<std::string> dirs;
+    dirs.push_back(roots.fonts_dir);
+    if (roots.elevated)
+        dirs.emplace_back("/mnt/usb0/GRAPHIX/fonts");
+    if (roots.fonts_dir != "/download0/graphix/fonts")
+        dirs.emplace_back("/download0/graphix/fonts");
+
+    state.custom_fonts = graphix::font3d::scan_fonts(dirs);
+    state.custom_font_index = -1;
+    if (!prev_path.empty())
+    {
+        for (std::size_t i = 0; i < state.custom_fonts.size(); ++i)
+        {
+            if (state.custom_fonts[i].path == prev_path)
+            {
+                state.custom_font_index = static_cast<int>(i);
+                break;
+            }
+        }
+        state.text_dirty = true;
+    }
+
+    hui::sys::log("[GRAPHIX] custom fonts scanned: count=%zu dir=%s", state.custom_fonts.size(),
+                  roots.fonts_dir.c_str());
+    if (notify)
+    {
+        if (state.custom_fonts.empty())
+        {
+            state.show_toast("Drop .ttf/.otf in " + roots.fonts_dir, 3.2f);
+        }
+        else
+        {
+            char msg[96];
+            std::snprintf(msg, sizeof(msg), "Found %zu custom font%s", state.custom_fonts.size(),
+                          state.custom_fonts.size() == 1 ? "" : "s");
+            state.show_toast(msg, 2.6f);
+        }
+    }
 }
 
 } // namespace
@@ -81,10 +127,11 @@ int main()
     using namespace hui;
     using namespace graphix;
 
-    sys::log("[GRAPHIX] booting native PS5 OpenGL 4.6 app (PPSA99420)");
-    const std::string app_root = resolve_app_root();
-    const std::string assets_dir = app_root + "/assets";
-    sys::log("[GRAPHIX] app_root=%s", app_root.c_str());
+    sys::log("[GRAPHIX] booting native PS5 OpenGL 4.6 app (PPSA99420 v2.1)");
+
+    // Preload system keyboard inside sandbox, unlock /data (existing -> HEN -> Lapy), resolve paths.
+    const storage::Roots roots = storage::init();
+    const std::string assets_dir = roots.app_root + "/assets";
 
     // Open 1080p60 fullscreen EGL + OpenGL 4.6 Core context (TV scales cleanly to 4K).
     ps5::Display display;
@@ -126,8 +173,15 @@ int main()
     }
 
     StudioState state;
+    state.storage_elevated = roots.elevated;
+    state.storage_route = roots.route;
+    state.liveshell_available = roots.liveshell_available;
+    state.usb_available = roots.elevated && storage::usb_mounted();
+    state.default_exports_dir = roots.exports_dir;
+    state.default_fonts_dir = roots.fonts_dir;
     state.reset_stars();
     state.roadster_loaded = scene3d.roadster_ready();
+    rescan_custom_fonts(state, roots, false);
     scene3d.rebuild_text(state);
     state.text_dirty = false;
 
@@ -161,9 +215,11 @@ int main()
     audio_out.start(mixer);
 
     StudioUI ui;
+    Exporter exporter;
+    bool export_defer_step = false;
     ps5::Ime keyboard;
-    bool keyboard_waiting_release = false;
-    bool keyboard_active = false;
+    ImeTarget keyboard_waiting = ImeTarget::none;
+    ImeTarget keyboard_active = ImeTarget::none;
     bool splash_hidden = false;
 
     gfx::DrawList bg_list;
@@ -174,6 +230,7 @@ int main()
     FrameStats frame_stats;
     std::int64_t last_us = sys::monotonic_us();
     std::int64_t stats_us = last_us;
+    std::int64_t usb_check_us = last_us;
     std::uint64_t frame_num = 0;
 
     if (state.sfx_enabled)
@@ -186,7 +243,7 @@ int main()
         const double frame_ms = static_cast<double>(now_us - last_us) * 1e-3;
         last_us = now_us;
 
-        if (frame_num > 0)
+        if (frame_num > 0 && !exporter.active())
         {
             frame_stats.add(frame_ms);
             state.fps = lerpf(state.fps, 1.0f / std::max(dt, 0.001f), 0.08f);
@@ -195,9 +252,16 @@ int main()
         {
             char line[160];
             frame_stats.format(line, sizeof(line));
-            sys::log("[GRAPHIX] %s stars=%zu", line, state.stars.size());
+            sys::log("[GRAPHIX] %s stars=%zu fonts=%zu", line, state.stars.size(),
+                     state.custom_fonts.size());
             frame_stats.reset();
             stats_us = now_us;
+        }
+        if (roots.elevated && state.active_tab == MenuTab::exporter &&
+            now_us - usb_check_us >= 2'000'000)
+        {
+            state.usb_available = storage::usb_mounted();
+            usb_check_us = now_us;
         }
 
         const std::size_t n = pad.read(samples);
@@ -210,34 +274,54 @@ int main()
         if (state.request_ime)
         {
             state.request_ime = false;
-            keyboard_waiting_release = true;
+            keyboard_waiting = ImeTarget::word;
         }
-        if (keyboard_waiting_release && !input.is_held(Action::confirm))
+        if (state.request_export_name_ime)
         {
-            keyboard_waiting_release = false;
-            keyboard_active = keyboard.open("GRAPHIX 3D Word", "Enter logo text (max 16)",
-                                            state.word, 16, ps5::Ime::Enter::go);
-            sys::log("[GRAPHIX] ime open=%d", keyboard_active ? 1 : 0);
+            state.request_export_name_ime = false;
+            keyboard_waiting = ImeTarget::export_name;
         }
-        if (keyboard_active)
+        if (keyboard_waiting != ImeTarget::none && !input.is_held(Action::confirm))
+        {
+            const ImeTarget target = keyboard_waiting;
+            keyboard_waiting = ImeTarget::none;
+            bool opened = false;
+            if (target == ImeTarget::word)
+                opened = keyboard.open("GRAPHIX 3D Word", "Enter logo text (max 16)",
+                                       state.word, 16, ps5::Ime::Enter::go);
+            else
+                opened = keyboard.open("Export Filename", "Leave blank for auto name",
+                                       state.export_filename, 40, ps5::Ime::Enter::go);
+            if (opened)
+                keyboard_active = target;
+            sys::log("[GRAPHIX] ime target=%d open=%d", static_cast<int>(target), opened ? 1 : 0);
+        }
+        if (keyboard_active != ImeTarget::none)
         {
             const auto st = keyboard.poll();
             if (st == ps5::Ime::State::accepted)
             {
-                keyboard_active = false;
-                if (!keyboard.text().empty())
+                if (keyboard_active == ImeTarget::word && !keyboard.text().empty())
                 {
                     state.word = keyboard.text().substr(0, 16);
                     state.text_dirty = true;
                     state.show_toast("Word: " + state.word);
                 }
+                else if (keyboard_active == ImeTarget::export_name)
+                {
+                    state.export_filename = keyboard.text().substr(0, 40);
+                    state.show_toast(state.export_filename.empty()
+                                         ? "Filename: Auto"
+                                         : ("Filename: " + state.export_filename));
+                }
+                keyboard_active = ImeTarget::none;
             }
             else if (st == ps5::Ime::State::cancelled || st == ps5::Ime::State::failed)
             {
-                keyboard_active = false;
+                keyboard_active = ImeTarget::none;
             }
         }
-        else if (!keyboard_waiting_release)
+        else if (keyboard_waiting == ImeTarget::none)
         {
             cues.clear();
             ui.update(state, input, dt, cues);
@@ -246,6 +330,27 @@ int main()
                 for (const auto &ev : cues)
                     sounds.play(mixer, audio::SoundSet::glass, ev);
             }
+        }
+
+        if (state.request_rescan_fonts)
+        {
+            state.request_rescan_fonts = false;
+            rescan_custom_fonts(state, roots, true);
+        }
+
+        if (state.request_export_cancel)
+        {
+            state.request_export_cancel = false;
+            exporter.cancel(state);
+        }
+
+        if (state.request_export_start)
+        {
+            state.request_export_start = false;
+            if (exporter.start(scene3d, state))
+                export_defer_step = true; // show modal for 1 frame before first encode step
+            else if (state.sfx_enabled)
+                sounds.play(mixer, audio::SoundSet::glass, {audio::Cue::error, 1.0f, 0.0f, 0.9f});
         }
 
         if (state.text_dirty)
@@ -287,6 +392,32 @@ int main()
         if (state.bgm_available)
             music.pump(dt);
 
+        // Advance active export by one frame per tick so audio & progress stay responsive
+        if (exporter.active())
+        {
+            if (export_defer_step)
+            {
+                export_defer_step = false;
+            }
+            else
+            {
+                const ExportStepResult r = exporter.step(scene3d, state);
+                if (r == ExportStepResult::finished)
+                {
+                    if (state.sfx_enabled)
+                        sounds.play(mixer, audio::SoundSet::glass,
+                                    {audio::Cue::spawn, 1.15f, 0.0f, 0.9f});
+                    state.rumble_pulse = true;
+                }
+                else if (r == ExportStepResult::failed)
+                {
+                    if (state.sfx_enabled)
+                        sounds.play(mixer, audio::SoundSet::glass,
+                                    {audio::Cue::error, 1.0f, 0.0f, 0.9f});
+                }
+            }
+        }
+
         // 1. Render 3D PBR scene into off-screen FBO with 24-bit depth
         scene3d.render(state);
 
@@ -321,6 +452,7 @@ int main()
     }
 
     sys::log("[GRAPHIX] shutting down cleanly");
+    exporter.cancel(state);
     keyboard.close();
     audio_out.stop();
     pad.close();
