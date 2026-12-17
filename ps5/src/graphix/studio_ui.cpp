@@ -137,7 +137,7 @@ int StudioUI::row_count_for_tab(MenuTab tab)
 {
     switch (tab)
     {
-    case MenuTab::studio:   return 11;
+    case MenuTab::studio:   return 12;
     case MenuTab::paint:    return 8;
     case MenuTab::stars:    return 12;
     case MenuTab::exporter: return 8;
@@ -223,6 +223,12 @@ void StudioUI::adjust_row(StudioState &s, int dir, std::vector<CueEvent> &cues)
         case 9:
             s.bg_mode = static_cast<BgMode>((static_cast<int>(s.bg_mode) + dir + 3) % 3);
             emit(cues, Cue::select);
+            break;
+        case 10:
+            s.object_unlocked = !s.object_unlocked;
+            s.show_toast(s.object_unlocked ? "Unlocked: Left Stick moves  \xC2\xB7  R3 centers"
+                                           : "Locked: Left Stick orbits");
+            emit(cues, Cue::toggle);
             break;
         default:
             break;
@@ -389,10 +395,10 @@ void StudioUI::activate_row(StudioState &s, std::vector<CueEvent> &cues)
             emit(cues, Cue::select);
             return;
         }
-        if (logical == 10)
+        if (logical == 11)
         {
             s.reset_camera();
-            s.show_toast("Camera reset");
+            s.show_toast("Camera & position reset");
             emit(cues, Cue::select);
             return;
         }
@@ -539,13 +545,41 @@ void StudioUI::update(StudioState &s, const hui::InputFrame &input, float dt,
         emit(cues, Cue::toggle);
     }
 
+    // L3 toggles free X/Y canvas placement; R3 recenters only while unlocked
+    if (input.is_pressed(Action::l3))
+    {
+        s.object_unlocked = !s.object_unlocked;
+        s.show_toast(s.object_unlocked ? "Unlocked: Left Stick moves  \xC2\xB7  R3 centers"
+                                       : "Locked: Left Stick orbits");
+        emit(cues, Cue::toggle);
+    }
+    if (s.object_unlocked && input.is_pressed(Action::r3))
+    {
+        s.object_offset = {0.0f, 0.0f};
+        s.show_toast("Position centered");
+        emit(cues, Cue::select);
+    }
+
     // Smooth panel slide animation
     const float target_anim = (s.panel_open && !s.zen_mode) ? 1.0f : 0.0f;
     s.panel_anim = lerpf(s.panel_anim, target_anim, clampf(dt * 12.0f, 0.0f, 1.0f));
 
-    // Analog camera orbit (Left Stick) + star cursor aim (Right Stick) + Zoom (L2/R2)
-    s.orbit.y += input.stick_x * dt * 1.9f;
-    s.orbit.x = clampf(s.orbit.x + input.stick_y * dt * 1.35f, -0.85f, 0.85f);
+    // Left Stick: move freely on canvas when unlocked, otherwise orbit camera
+    if (s.object_unlocked)
+    {
+        const float move_scale = s.cam_distance / 8.8f;
+        const float max_y = std::max(3.2f, s.cam_distance * 0.38f);
+        const float max_x = std::max(5.8f, max_y * 1.78f);
+        s.object_offset.x =
+            clampf(s.object_offset.x + input.stick_x * dt * 4.4f * move_scale, -max_x, max_x);
+        s.object_offset.y =
+            clampf(s.object_offset.y - input.stick_y * dt * 4.0f * move_scale, -max_y, max_y);
+    }
+    else
+    {
+        s.orbit.y += input.stick_x * dt * 1.9f;
+        s.orbit.x = clampf(s.orbit.x + input.stick_y * dt * 1.35f, -0.85f, 0.85f);
+    }
 
     s.cursor_pos.x = clampf(s.cursor_pos.x + input.stick2_x * dt * 3.8f, -5.0f, 5.0f);
     s.cursor_pos.y = clampf(s.cursor_pos.y - input.stick2_y * dt * 2.9f, -3.0f, 3.0f);
@@ -574,7 +608,7 @@ void StudioUI::update(StudioState &s, const hui::InputFrame &input, float dt,
         if (!input.nav_from_stick)
         {
             const int rows = (s.active_tab == MenuTab::studio && s.subject == SubjectMode::cuban)
-                                 ? 12
+                                 ? 13
                                  : row_count_for_tab(s.active_tab);
             if (s.focus_row >= rows)
                 s.focus_row = rows - 1;
@@ -690,10 +724,11 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
     // 1. Top-Left Brand & Status Pill
     // ---------------------------------------------------------------------
     {
-        char meta[128];
-        std::snprintf(meta, sizeof(meta), "%s  \xC2\xB7  %s  \xC2\xB7  %zu stars",
+        char meta[160];
+        std::snprintf(meta, sizeof(meta), "%s  \xC2\xB7  %s  \xC2\xB7  %zu stars%s",
                       kSubjectNames[static_cast<int>(s.subject)],
-                      kFinishes[s.finish_index].name, s.stars.size());
+                      kFinishes[s.finish_index].name, s.stars.size(),
+                      s.object_unlocked ? "  \xC2\xB7  Unlocked" : "");
         char fps_buf[24];
         std::snprintf(fps_buf, sizeof(fps_buf), "%.0f FPS", s.fps);
 
@@ -706,7 +741,8 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
         list.shadow(pill, 29.0f, 22.0f, Color{0.0f, 0.0f, 0.0f, 0.45f});
         list.glass(glass_texture, pill, 29.0f, Color{0.06f, 0.07f, 0.11f, 0.68f});
         list.bordered_rect(pill, 29.0f, Color{0.04f, 0.05f, 0.08f, 0.30f}, 1.5f,
-                           Color{1.0f, 1.0f, 1.0f, 0.18f});
+                           s.object_unlocked ? accent.with_alpha(0.65f)
+                                             : Color{1.0f, 1.0f, 1.0f, 0.18f});
 
         float cx = pill.x + 20.0f;
         if (icon_texture != 0)
@@ -802,9 +838,9 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
         if (s.active_tab == MenuTab::studio)
         {
             const bool is_cuban = (s.subject == SubjectMode::cuban);
-            const float rh = is_cuban ? 52.0f : 55.0f;
-            const float gap = is_cuban ? 7.0f : 8.0f;
-            const int rows = is_cuban ? 12 : 11;
+            const float rh = is_cuban ? 48.0f : 52.0f;
+            const float gap = is_cuban ? 6.0f : 7.0f;
+            const int rows = is_cuban ? 13 : 12;
             const int frow = std::clamp(s.focus_row, 0, rows - 1);
             int ri = 0;
             bool foc = false;
@@ -869,7 +905,10 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
             draw_stepper_row(list, fonts, rr, "Background",
                              kBgModeNames[static_cast<int>(s.bg_mode)], foc, accent);
             rr = next_row();
-            draw_button_row(list, fonts, rr, "Reset Camera Angle", "Reset", foc, accent);
+            draw_toggle_row(list, fonts, rr, "Unlock Position", s.object_unlocked,
+                            s.object_unlocked ? "L3 \xC2\xB7 Free" : "L3", foc, accent);
+            rr = next_row();
+            draw_button_row(list, fonts, rr, "Reset Camera & Pos", "Reset", foc, accent);
         }
         else if (s.active_tab == MenuTab::paint)
         {
@@ -1144,7 +1183,9 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
         }
 
         // Bottom tip inside panel
-        hui::ui::text(list, fonts.regular, "Triangle: Clean View  |  Right Stick + Cross: place stars",
+        hui::ui::text(list, fonts.regular,
+                      s.object_unlocked ? "L3: Lock  |  Left Stick: Move  |  R3: Center"
+                                        : "L3: Unlock  |  Triangle: Clean View  |  RS + X: Stars",
                       panel.cx(), panel.y + panel.h - 22.0f, 15.0f,
                       Color{0.64f, 0.68f, 0.78f, 0.82f}, Align::center);
         list.pop_opacity();
@@ -1154,17 +1195,18 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
     // 4. Bottom Frosted Glass DualSense Hint Bar
     // ---------------------------------------------------------------------
     {
-        static const Hint kPanelHints[] = {
+        const char *ls_label = s.object_unlocked ? "Move / L3" : "Orbit / L3";
+        const Hint panel_hints[] = {
             {Button::dpad, "Navigate"},
             {Button::l1, "Tab", Button::r1},
             {Button::cross, "Select"},
-            {Button::left_stick, "Orbit"},
+            {Button::left_stick, ls_label},
             {Button::l2, "Zoom", Button::r2},
             {Button::triangle, "Hide Panel"},
             {Button::touchpad, "Zen Mode"},
         };
-        static const Hint kCleanHints[] = {
-            {Button::left_stick, "Orbit"},
+        const Hint clean_hints[] = {
+            {Button::left_stick, ls_label},
             {Button::right_stick, "Aim Star"},
             {Button::cross, "Place Star"},
             {Button::square, "Undo"},
@@ -1173,7 +1215,7 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
             {Button::dpad, "Color / Subject"},
             {Button::triangle, "Panel"},
         };
-        const Hint *hints = s.panel_open ? kPanelHints : kCleanHints;
+        const Hint *hints = s.panel_open ? panel_hints : clean_hints;
         const int count = s.panel_open ? 7 : 8;
 
         HintLayout hl;

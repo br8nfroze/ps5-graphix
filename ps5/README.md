@@ -35,7 +35,9 @@ Outputs:
 | --- | --- | --- |
 | `D-Pad` | Navigate / adjust value | Left/Right: Color · Up: Subject · Down: Word |
 | `L1` / `R1` | Switch tab (`STUDIO` / `PAINT` / `STARS` / `EXPORT` / `AUDIO`) | Cycle 12 paint finishes |
-| `Left Stick` | Orbit camera | Orbit camera |
+| `Left Stick` | Orbit camera (or move X/Y when unlocked) | Orbit camera (or move X/Y when unlocked) |
+| `L3` | Toggle **Unlock Position** (free X/Y placement) | Toggle **Unlock Position** (free X/Y placement) |
+| `R3` | Recenter object (while unlocked) | Recenter object (while unlocked) |
 | `Right Stick` | Move 3D star cursor | Aim 3D star cursor |
 | `L2` / `R2` | Zoom out / in | Zoom out / in |
 | `Cross` | Select / open PS5 keyboard / export | Place 4-point star sparkle (unlimited) |

@@ -264,6 +264,8 @@ struct StudioState
     float scale = 1.0f;
     float cam_distance = 8.8f;
     Vec2 orbit = {0.12f, -0.35f};
+    bool object_unlocked = false;
+    Vec2 object_offset = {0.0f, 0.0f};
     BgMode bg_mode = BgMode::oled;
 
     bool show_rings = true;
@@ -424,6 +426,7 @@ struct StudioState
     void reset_camera()
     {
         orbit = {0.12f, -0.35f};
+        object_offset = {0.0f, 0.0f};
         cam_distance = 8.8f;
         spin_x = 0.0f;
         spin_z = 0.0f;

@@ -2463,8 +2463,9 @@ void Scene3D::render_with_options(const StudioState &state, const RenderOptions 
         glDisable(GL_BLEND);
     }
 
-    // 3. Root 3D Pivot Transform
-    Mat4 pivot = Mat4::scaling(state.scale);
+    // 3. Root 3D Pivot Transform (translate before spin so unlocked objects rotate in place)
+    Mat4 pivot = Mat4::translation({state.object_offset.x, state.object_offset.y, 0.0f}) *
+                 Mat4::scaling(state.scale);
     if (opts.seamless_loop)
     {
         const float dir = (state.spin_speed >= 0.0f) ? 1.0f : -1.0f;
