@@ -10,7 +10,7 @@
   "bugs": {
     "url": "https://github.com/br8nfroze/ps5-graphix/issues"
   },
-  "description": "graphix — Y2K 3D Chrome Logo Studio with OBS Live Overlay & PS5 Video Loop Exporter",
+  "description": "GRAPHIX — 3D Studio & OBS Overlay for PS5 & Desktop",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

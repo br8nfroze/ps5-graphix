@@ -13,9 +13,10 @@
 namespace graphix::font3d
 {
 
-// Scans directories for .ttf and .otf files (non-recursive, case-insensitive, <= 24 MB).
-// Returns sorted, deduplicated entries.
-std::vector<CustomFontEntry> scan_fonts(const std::vector<std::string> &dirs);
+// Scans directories for valid outline .ttf and .otf files (non-recursive, <= 24 MB).
+// Reads the SFNT 'name' table for readable labels and returns sorted, deduplicated entries.
+std::vector<CustomFontEntry> scan_fonts(const std::vector<std::string> &dirs,
+                                        bool mark_system = false);
 
 // Clears the cached font buffer (call on manual Rescan Fonts so replaced files reload).
 void clear_cache();

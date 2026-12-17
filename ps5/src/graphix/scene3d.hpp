@@ -37,6 +37,8 @@ enum class MatRole : int
     copper = 11,
     amber = 12,
     plate = 13,
+    diamond = 14,
+    iced_pave = 15,
 };
 
 struct GlMesh
@@ -137,6 +139,14 @@ class Scene3D
     GlMesh rings_mesh_;
     GlMesh wings_mesh_;
     GlMesh star_mesh_;
+    GlMesh cuban_metal_mesh_;
+    GlMesh cuban_inlay_mesh_;
+    GlMesh cuban_ice_mesh_;
+    float text_half_w_ = 2.0f;
+    float text_half_h_ = 0.5f;
+    float text_center_x_ = 0.0f;
+    float text_center_y_ = 0.0f;
+    float text_half_d_ = 0.24f;
     GLuint dust_vao_ = 0;
     GLuint dust_vbo_ = 0;
     GLsizei dust_count_ = 0;

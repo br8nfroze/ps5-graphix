@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <dirent.h>
 #include <limits>
 #include <sys/stat.h>
@@ -42,17 +44,217 @@ bool has_font_ext(const std::string &name)
     return ext == ".ttf" || ext == ".otf";
 }
 
-std::string display_stem(const std::string &filename)
+std::string clean_label(std::string s)
 {
-    std::string stem = (filename.size() > 4) ? filename.substr(0, filename.size() - 4) : filename;
-    for (char &c : stem)
+    std::string out;
+    out.reserve(s.size());
+    bool prev_space = true;
+    for (unsigned char c : s)
     {
         if (c == '_' || c == '-')
             c = ' ';
+        if (c == ' ' || c == '\t')
+        {
+            if (!prev_space)
+            {
+                out.push_back(' ');
+                prev_space = true;
+            }
+        }
+        else if (c >= 32 && c < 127)
+        {
+            out.push_back(static_cast<char>(c));
+            prev_space = false;
+        }
     }
-    if (stem.size() > 22)
-        stem.resize(22);
-    return stem;
+    while (!out.empty() && out.back() == ' ')
+        out.pop_back();
+    if (out.size() > 22)
+    {
+        out.resize(22);
+        while (!out.empty() && out.back() == ' ')
+            out.pop_back();
+    }
+    return out;
+}
+
+std::string display_stem(const std::string &filename)
+{
+    const std::string stem = (filename.size() > 4) ? filename.substr(0, filename.size() - 4) : filename;
+    const std::string cleaned = clean_label(stem);
+    return cleaned.empty() ? stem : cleaned;
+}
+
+std::uint16_t rd_be16(const std::uint8_t *p)
+{
+    return static_cast<std::uint16_t>((static_cast<unsigned>(p[0]) << 8) | p[1]);
+}
+
+std::uint32_t rd_be32(const std::uint8_t *p)
+{
+    return (static_cast<std::uint32_t>(p[0]) << 24) |
+           (static_cast<std::uint32_t>(p[1]) << 16) |
+           (static_cast<std::uint32_t>(p[2]) << 8) |
+           static_cast<std::uint32_t>(p[3]);
+}
+
+// Fast targeted SFNT header & 'name' table probe (avoids reading multi-MB CJK fonts at boot).
+// Returns false if the file lacks a valid SFNT signature, 'cmap', or 'glyf'/'CFF ' outlines.
+bool probe_sfnt_font(const std::string &path, std::size_t file_size, std::string *full_name_out)
+{
+    FILE *f = std::fopen(path.c_str(), "rb");
+    if (!f)
+        return false;
+
+    std::uint8_t hdr[12]{};
+    if (std::fread(hdr, 1, sizeof(hdr), f) != sizeof(hdr))
+    {
+        std::fclose(f);
+        return false;
+    }
+    const std::uint32_t sfnt = rd_be32(hdr);
+    const bool valid_magic = (sfnt == 0x00010000u || sfnt == 0x4F54544Fu /* OTTO */ ||
+                              sfnt == 0x74727565u /* true */);
+    const std::uint16_t num_tables = rd_be16(hdr + 4);
+    if (!valid_magic || num_tables == 0 || num_tables > 128)
+    {
+        std::fclose(f);
+        return false;
+    }
+
+    std::vector<std::uint8_t> dir(static_cast<std::size_t>(num_tables) * 16u);
+    if (std::fread(dir.data(), 1, dir.size(), f) != dir.size())
+    {
+        std::fclose(f);
+        return false;
+    }
+
+    bool has_cmap = false;
+    bool has_outlines = false;
+    std::uint32_t name_off = 0;
+    std::uint32_t name_len = 0;
+    for (std::uint16_t i = 0; i < num_tables; ++i)
+    {
+        const std::uint8_t *rec = dir.data() + static_cast<std::size_t>(i) * 16u;
+        const std::uint32_t tag = rd_be32(rec);
+        const std::uint32_t off = rd_be32(rec + 8);
+        const std::uint32_t len = rd_be32(rec + 12);
+        if (tag == 0x636D6170u /* cmap */ && len > 4)
+            has_cmap = true;
+        else if ((tag == 0x676C7966u /* glyf */ || tag == 0x43464620u /* CFF  */) && len > 16)
+            has_outlines = true;
+        else if (tag == 0x6E616D65u /* name */ && len >= 6)
+        {
+            name_off = off;
+            name_len = len;
+        }
+    }
+
+    if (!has_cmap || !has_outlines)
+    {
+        std::fclose(f);
+        return false;
+    }
+
+    if (full_name_out && name_len >= 6 && name_off < file_size)
+    {
+        const std::size_t to_read =
+            std::min<std::size_t>({static_cast<std::size_t>(name_len), file_size - name_off, 65536u});
+        std::vector<std::uint8_t> nb(to_read);
+        if (std::fseek(f, static_cast<long>(name_off), SEEK_SET) == 0 &&
+            std::fread(nb.data(), 1, to_read, f) == to_read)
+        {
+            const std::uint16_t count = rd_be16(nb.data() + 2);
+            const std::uint16_t str_off = rd_be16(nb.data() + 4);
+            std::string best_full;
+            std::string best_fam;
+            std::string best_sub;
+            int prio_full = 0, prio_fam = 0, prio_sub = 0;
+
+            for (std::uint16_t i = 0; i < count; ++i)
+            {
+                const std::size_t ro = 6u + static_cast<std::size_t>(i) * 12u;
+                if (ro + 12u > to_read)
+                    break;
+                const std::uint16_t pid = rd_be16(nb.data() + ro);
+                const std::uint16_t eid = rd_be16(nb.data() + ro + 2);
+                const std::uint16_t lid = rd_be16(nb.data() + ro + 4);
+                const std::uint16_t nid = rd_be16(nb.data() + ro + 6);
+                const std::uint16_t slen = rd_be16(nb.data() + ro + 8);
+                const std::uint16_t soff = rd_be16(nb.data() + ro + 10);
+                if (nid != 1 && nid != 2 && nid != 4)
+                    continue;
+                const std::size_t start = static_cast<std::size_t>(str_off) + soff;
+                if (slen == 0 || start + slen > to_read)
+                    continue;
+
+                const bool is_utf16 = (pid == 3 && (eid == 1 || eid == 10)) || pid == 0;
+                const bool is_mac_roman = (pid == 1 && eid == 0);
+                if (!is_utf16 && !is_mac_roman)
+                    continue;
+
+                int prio = 1;
+                if (pid == 3 && lid == 0x0409)
+                    prio = 4; // Windows English (US)
+                else if (pid == 1 && lid == 0)
+                    prio = 3; // Mac English
+                else if (pid == 3 && (lid & 0x00FFu) == 0x09u)
+                    prio = 2;
+
+                std::string decoded;
+                if (is_utf16)
+                {
+                    for (std::size_t k = 0; k + 1 < slen; k += 2)
+                    {
+                        const std::uint16_t ch = rd_be16(nb.data() + start + k);
+                        if (ch >= 32 && ch < 127)
+                            decoded.push_back(static_cast<char>(ch));
+                    }
+                }
+                else
+                {
+                    for (std::size_t k = 0; k < slen; ++k)
+                    {
+                        const std::uint8_t ch = nb[start + k];
+                        if (ch >= 32 && ch < 127)
+                            decoded.push_back(static_cast<char>(ch));
+                    }
+                }
+                decoded = clean_label(decoded);
+                if (decoded.empty())
+                    continue;
+
+                if (nid == 4 && prio > prio_full)
+                {
+                    best_full = decoded;
+                    prio_full = prio;
+                }
+                else if (nid == 1 && prio > prio_fam)
+                {
+                    best_fam = decoded;
+                    prio_fam = prio;
+                }
+                else if (nid == 2 && prio > prio_sub)
+                {
+                    best_sub = decoded;
+                    prio_sub = prio;
+                }
+            }
+
+            if (!best_full.empty())
+                *full_name_out = best_full;
+            else if (!best_fam.empty())
+            {
+                const std::string sub_low = to_lower_copy(best_sub);
+                *full_name_out = (best_sub.empty() || sub_low == "regular")
+                                     ? best_fam
+                                     : clean_label(best_fam + " " + best_sub);
+            }
+        }
+    }
+
+    std::fclose(f);
+    return true;
 }
 
 float signed_area(const Poly &p)
@@ -520,7 +722,7 @@ void clear_cache()
     g_cache.valid = false;
 }
 
-std::vector<CustomFontEntry> scan_fonts(const std::vector<std::string> &dirs)
+std::vector<CustomFontEntry> scan_fonts(const std::vector<std::string> &dirs, bool mark_system)
 {
     std::vector<CustomFontEntry> out;
     for (const std::string &dir : dirs)
@@ -535,23 +737,32 @@ std::vector<CustomFontEntry> scan_fonts(const std::vector<std::string> &dirs)
             const std::string fname = ent->d_name;
             if (!has_font_ext(fname))
                 continue;
+            if (mark_system && to_lower_copy(fname).find("emoji") != std::string::npos)
+                continue;
             const std::string full = dir + "/" + fname;
             struct stat st{};
             if (::stat(full.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
                 continue;
-            if (st.st_size <= 0 || static_cast<std::size_t>(st.st_size) > kMaxFontBytes)
+            const auto fsize = static_cast<std::size_t>(st.st_size);
+            if (st.st_size <= 0 || fsize > kMaxFontBytes)
                 continue;
+            std::string label;
+            if (!probe_sfnt_font(full, fsize, &label))
+                continue;
+            if (label.empty())
+                label = display_stem(fname);
+            const std::string label_low = to_lower_copy(label);
             bool dup = false;
             for (const auto &e : out)
             {
-                if (e.path == full)
+                if (e.path == full || to_lower_copy(e.name) == label_low)
                 {
                     dup = true;
                     break;
                 }
             }
             if (!dup)
-                out.push_back({display_stem(fname), full});
+                out.push_back({label, full, mark_system});
         }
         ::closedir(d);
     }

@@ -59,7 +59,7 @@ void main()
         frag_color = vec4(col, 1.0);
         return;
     }
-    // Y2K Cyber Grid (flat studio grid + glowing indigo horizon)
+    // Cyber Grid (flat studio grid + glowing indigo horizon)
     vec3 col = mix(vec3(0.04, 0.045, 0.09), vec3(0.006, 0.007, 0.014), smoothstep(0.0, 0.9, dist));
     vec2 gp = v_uv * vec2(u_aspect, 1.0) * 18.0 + vec2(0.0, u_time * 0.25);
     vec2 gv = abs(fract(gp - 0.5) - 0.5) / max(fwidth(gp), vec2(0.002));
@@ -115,6 +115,7 @@ uniform mat3 u_normal_mat;
 out vec3 v_world_pos;
 out vec3 v_world_normal;
 out vec3 v_local_pos;
+out vec3 v_local_normal;
 out vec2 v_uv;
 
 void main()
@@ -123,6 +124,7 @@ void main()
     v_world_pos = wp.xyz;
     v_world_normal = normalize(u_normal_mat * a_normal);
     v_local_pos = a_pos;
+    v_local_normal = normalize(a_normal);
     v_uv = a_uv;
     gl_Position = u_proj * u_view * wp;
 }
@@ -132,14 +134,15 @@ constexpr const char *kPbrFragment = R"(
 in vec3 v_world_pos;
 in vec3 v_world_normal;
 in vec3 v_local_pos;
+in vec3 v_local_normal;
 in vec2 v_uv;
 
 uniform vec3 u_cam_pos;
 uniform vec3 u_rim1;
 uniform vec3 u_rim2;
 uniform vec4 u_base_color;    // rgb = paint color, a = roughness
-uniform vec4 u_finish_params; // x = finishId (0..11), y = time, z = matRole (0..13), w = holoColorFlag
-uniform vec4 u_extra_params;  // x = metalness, y = clearcoat, z = envIntensity, w = unused
+uniform vec4 u_finish_params; // x = finishId (0..11), y = time, z = matRole (0..15), w = holoColorFlag
+uniform vec4 u_extra_params;  // x = metalness, y = clearcoat, z = envIntensity, w = dancingDiamondsFlag
 
 out vec4 frag_color;
 
@@ -182,7 +185,7 @@ vec3 sample_studio_env(vec3 R, float rough, vec3 rim1, vec3 rim2)
     col += mix(vec3(2.2), rim1 * 2.8, 0.48) * panel_l * blur;
     col += mix(vec3(2.0), rim2 * 2.8, 0.48) * panel_r * blur;
 
-    // Sharp Y2K horizon reflection ribbon
+    // Sharp horizon reflection ribbon
     float horizon = exp(-abs(d.y - 0.04) * mix(22.0, 4.0, rough));
     float stripe = 0.5 + 0.5 * cos(d.x * 8.0 + d.z * 5.0);
     col += mix(rim1, rim2, stripe) * horizon * mix(1.30, 0.28, rough);
@@ -244,10 +247,58 @@ void main()
     float env_int = max(u_extra_params.z, 0.20);
     vec3 emissive = vec3(0.0);
 
+    if (role == 14)
+    {
+        // Faceted VVS brilliant-cut diamond (static object-space facets or animated dancing glints)
+        bool dancing = u_extra_params.w > 0.5;
+        vec3 R = reflect(-V, N);
+        vec3 Rf = refract(-V, N, 0.41);
+        vec3 env_r = sample_studio_env(R, 0.025, rim1, rim2);
+        vec3 env_i = sample_studio_env(length(Rf) > 0.01 ? Rf : -R, 0.04, rim1, rim2);
+        float glint_a = pow(max(dot(N, normalize(vec3(-0.62, 0.58, 0.53))), 0.0), 34.0);
+        float glint_b = pow(max(dot(N, normalize(vec3( 0.66, 0.44, 0.61))), 0.0), 34.0);
+        float glint_c = pow(max(dot(N, normalize(vec3( 0.08, 0.24, 0.96))), 0.0), 22.0);
+        vec3 id_n = dancing ? N : normalize(v_local_normal);
+        vec3 id_p = dancing ? v_world_pos : v_local_pos;
+        float facet_id = fract(dot(floor(id_n * 14.0 + 0.5), vec3(0.37, 0.61, 0.83)) +
+                               dot(floor(id_p * 18.0), vec3(0.19, 0.43, 0.29)));
+        float twinkle = dancing ? pow(0.5 + 0.5 * sin(t * 10.0 + facet_id * 43.0), 10.0) : 0.0;
+        float fire = (glint_a + glint_b) * 2.4 + pow(1.0 - ndv, 2.8) * 1.5 + twinkle * 2.0;
+        vec3 spec_col = hsv2rgb(vec3(fract(facet_id + (1.0 - ndv) * 0.9 + (dancing ? t * 0.30 : 0.0)), 0.72, 1.0));
+        vec3 col = env_r * 1.25 + env_i * 0.75 + vec3(3.2, 3.4, 3.9) * (glint_a + glint_b) +
+                   vec3(1.15, 1.25, 1.45) * glint_c + vec3(4.2, 4.5, 5.2) * twinkle +
+                   spec_col * fire * (dancing ? 0.85 : 0.55) +
+                   vec3(0.10, 0.13, 0.20) * (0.25 + 0.75 * facet_id);
+        frag_color = vec4(tonemap_aces(col), 1.0);
+        return;
+    }
+    if (role == 15)
+    {
+        // Flooded VVS micro-pave lettering (locked to letters in Iced mode, twinkling in Dancing mode)
+        bool dancing = u_extra_params.w > 0.5;
+        vec3 cell = floor(dancing ? (v_world_pos * 46.0) : (v_local_pos * 22.0));
+        vec3 rnd = hash33(cell);
+        vec3 fn = normalize(N + (rnd - 0.5) * 0.75);
+        vec3 R = reflect(-V, fn);
+        vec3 env = sample_studio_env(R, 0.04, rim1, rim2);
+        vec3 H1 = normalize(V + normalize(vec3(-0.45, 0.55, 0.70)));
+        vec3 H2 = normalize(V + normalize(vec3( 0.52, 0.38, 0.76)));
+        float spk = pow(max(dot(fn, H1), 0.0), 48.0) + pow(max(dot(fn, H2), 0.0), 48.0);
+        float twinkle = dancing ? pow(0.5 + 0.5 * sin(t * 11.5 + rnd.y * 57.0), 9.0) : 0.0;
+        float front_fill = 0.55 + 0.45 * ndv;
+        float fres = pow(1.0 - ndv, 2.4);
+        vec3 fire = hsv2rgb(vec3(fract(rnd.x + (1.0 - ndv) * 0.7 + (dancing ? t * 0.28 : 0.0)), 0.65, 1.0));
+        vec3 col = vec3(0.46, 0.50, 0.58) * front_fill + env * 0.85 +
+                   vec3(3.6, 3.8, 4.2) * spk + vec3(4.0, 4.3, 4.8) * twinkle +
+                   fire * (spk + twinkle * 0.9) * (dancing ? 1.5 : 1.0) +
+                   vec3(0.65, 0.75, 1.00) * fres;
+        frag_color = vec4(tonemap_aces(col), 1.0);
+        return;
+    }
     // Special emissive / non-paint car roles
     if (role == 1)
     {
-        // High-shine Y2K 4-point star sparkle
+        // High-shine 4-point star sparkle
         vec3 R = reflect(-V, N);
         vec3 env = sample_studio_env(R, 0.05, rim1, rim2);
         float fres = pow(1.0 - ndv, 2.2);
@@ -911,6 +962,467 @@ struct MeshBuilder
     }
 };
 
+// Procedural Miami Cuban link chain + iced-out diamond-cut pendant plaque.
+// Live 3D text (default "GRAPHIX" or any custom word/font) mounts onto the obsidian inlay.
+void cuban_add_tri(MeshBuilder &mb, Vec3 a, Vec3 b, Vec3 c, Vec3 hint_out)
+{
+    Vec3 n = cross(b - a, c - a);
+    if (length(n) < 1e-7f)
+        return;
+    n = normalize(n);
+    if (dot(n, hint_out) < 0.0f)
+    {
+        std::swap(b, c);
+        n = -n;
+    }
+    const auto base = static_cast<std::uint32_t>(mb.verts.size());
+    mb.verts.push_back({a, n, {0.0f, 0.0f}});
+    mb.verts.push_back({b, n, {1.0f, 0.0f}});
+    mb.verts.push_back({c, n, {0.5f, 1.0f}});
+    mb.indices.push_back(base);
+    mb.indices.push_back(base + 1);
+    mb.indices.push_back(base + 2);
+}
+
+void cuban_add_quad_out(MeshBuilder &mb, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 hint_out)
+{
+    Vec3 n = cross(b - a, c - a);
+    if (length(n) < 1e-7f)
+        n = cross(c - a, d - a);
+    if (length(n) < 1e-7f)
+        return;
+    n = normalize(n);
+    if (dot(n, hint_out) < 0.0f)
+    {
+        std::swap(b, d);
+        n = -n;
+    }
+    mb.add_quad(a, b, c, d, n);
+}
+
+void cuban_add_diamond(MeshBuilder &ice, Vec3 pos, Vec3 right, Vec3 up, Vec3 normal,
+                       float radius, float height)
+{
+    constexpr int kSides = 8;
+    const float table_r = radius * 0.54f;
+    const Vec3 base_c = pos - normal * (height * 0.28f);
+    const Vec3 top_c = pos + normal * height;
+    Vec3 b_ring[kSides];
+    Vec3 t_ring[kSides];
+    for (int k = 0; k < kSides; ++k)
+    {
+        const float a = static_cast<float>(k) / static_cast<float>(kSides) * kTau;
+        const Vec3 dir = right * std::cos(a) + up * std::sin(a);
+        b_ring[k] = base_c + dir * radius;
+        t_ring[k] = top_c + dir * table_r;
+    }
+    for (int k = 0; k < kSides; ++k)
+    {
+        const int kn = (k + 1) % kSides;
+        const Vec3 mid = (b_ring[k] + b_ring[kn]) * 0.5f;
+        const Vec3 out_hint = normalize((mid - base_c) + normal * (radius * 0.9f));
+        cuban_add_quad_out(ice, b_ring[k], b_ring[kn], t_ring[kn], t_ring[k], out_hint);
+        cuban_add_tri(ice, top_c, t_ring[k], t_ring[kn], normal);
+    }
+}
+
+void cuban_make_chamfer_oct(float hw, float hh, float corner, Vec2 out[8])
+{
+    const float c = clampf(corner, 0.0f, std::min(hw, hh) * 0.85f);
+    out[0] = { hw - c,  hh};
+    out[1] = {-hw + c,  hh};
+    out[2] = {-hw,      hh - c};
+    out[3] = {-hw,     -hh + c};
+    out[4] = {-hw + c, -hh};
+    out[5] = { hw - c, -hh};
+    out[6] = { hw,     -hh + c};
+    out[7] = { hw,      hh - c};
+}
+
+void cuban_add_beveled_box(MeshBuilder &mb, Vec3 center, Vec3 ax, Vec3 ay, Vec3 az,
+                           float hx, float hy, float hz, float bev)
+{
+    const float b = clampf(bev, 0.002f, std::min({hx, hy, hz}) * 0.45f);
+    Vec2 p_full[8];
+    Vec2 p_in[8];
+    cuban_make_chamfer_oct(hx, hy, b, p_full);
+    cuban_make_chamfer_oct(hx - b, hy - b, b * 0.45f, p_in);
+    const float zs[4] = {-hz, -hz + b, hz - b, hz};
+    auto to_w = [&](Vec2 p, float z) { return center + ax * p.x + ay * p.y + az * z; };
+    Vec3 ring[4][8];
+    for (int s = 0; s < 4; ++s)
+    {
+        const Vec2 *src = (s == 0 || s == 3) ? p_in : p_full;
+        for (int k = 0; k < 8; ++k)
+            ring[s][k] = to_w(src[k], zs[s]);
+    }
+    for (int s = 0; s < 3; ++s)
+    {
+        for (int k = 0; k < 8; ++k)
+        {
+            const int kn = (k + 1) % 8;
+            const Vec3 mid = (ring[s][k] + ring[s][kn] + ring[s + 1][k] + ring[s + 1][kn]) * 0.25f;
+            cuban_add_quad_out(mb, ring[s][k], ring[s][kn], ring[s + 1][kn], ring[s + 1][k],
+                               mid - center);
+        }
+    }
+    const Vec3 back_c = center - az * hz;
+    const Vec3 front_c = center + az * hz;
+    for (int k = 0; k < 8; ++k)
+    {
+        const int kn = (k + 1) % 8;
+        cuban_add_tri(mb, back_c, ring[0][kn], ring[0][k], -az);
+        cuban_add_tri(mb, front_c, ring[3][k], ring[3][kn], az);
+    }
+}
+
+void cuban_add_link(MeshBuilder &metal, MeshBuilder &ice, Vec3 center, Vec3 T, Vec3 S, Vec3 F,
+                    bool add_pave)
+{
+    // Diamond-cut flat-filed Miami Cuban stadium ring with subtle helical curb twist.
+    constexpr int kSegU = 22;
+    constexpr int kSegV = 8;
+    constexpr float kStraight = 0.036f; // half straight span along T (tight chunky Miami Cuban)
+    constexpr float kEndR = 0.098f;     // semicircular end radius along S/T
+    constexpr float kRadXY = 0.060f;    // extra-chunky heavy wire width
+    constexpr float kRadZ = 0.044f;     // diamond-cut flattened thickness
+
+    // Flat-filed top & bottom chamfered octagon cross-section: (radial_out, z_front).
+    static constexpr Vec2 kProf[kSegV] = {
+        { 1.00f,  0.42f}, { 0.56f,  1.00f}, {-0.56f,  1.00f}, {-1.00f,  0.42f},
+        {-1.00f, -0.42f}, {-0.56f, -1.00f}, { 0.56f, -1.00f}, { 1.00f, -0.42f},
+    };
+    static constexpr Vec2 kProfN[kSegV] = {
+        { 0.707f,  0.707f}, { 0.000f,  1.000f}, {-0.707f,  0.707f}, {-1.000f,  0.000f},
+        {-0.707f, -0.707f}, { 0.000f, -1.000f}, { 0.707f, -0.707f}, { 1.000f,  0.000f},
+    };
+
+    const float semi = kPi * kEndR;
+    const float str = 2.0f * kStraight;
+    const float perim = 2.0f * (semi + str);
+    Vec3 spine[kSegU];
+    Vec3 rad_out[kSegU];
+    for (int i = 0; i < kSegU; ++i)
+    {
+        float d = static_cast<float>(i) / static_cast<float>(kSegU) * perim;
+        float lu = 0.0f, lv = 0.0f, nu = 1.0f, nv = 0.0f;
+        if (d < semi)
+        {
+            const float a = -kPi * 0.5f + (d / semi) * kPi;
+            nu = std::cos(a);
+            nv = std::sin(a);
+            lu = kStraight + kEndR * nu;
+            lv = kEndR * nv;
+        }
+        else if (d < semi + str)
+        {
+            const float q = (d - semi) / str;
+            lu = kStraight - q * str;
+            lv = kEndR;
+            nu = 0.0f;
+            nv = 1.0f;
+        }
+        else if (d < 2.0f * semi + str)
+        {
+            const float a = kPi * 0.5f + ((d - semi - str) / semi) * kPi;
+            nu = std::cos(a);
+            nv = std::sin(a);
+            lu = -kStraight + kEndR * nu;
+            lv = kEndR * nv;
+        }
+        else
+        {
+            const float q = (d - 2.0f * semi - str) / str;
+            lu = -kStraight + q * str;
+            lv = -kEndR;
+            nu = 0.0f;
+            nv = -1.0f;
+        }
+        // Subtle saddle curb twist so adjacent angled links nest tightly together.
+        const float lw = 0.020f * (lu / (kStraight + kEndR)) * (lv / kEndR);
+        spine[i] = center + T * lu + S * lv + F * lw;
+        rad_out[i] = normalize(T * nu + S * nv);
+    }
+
+    // Creased facet strips along the 8-gon bevels so diamond-cut flat tops & bevels gleam.
+    for (int v = 0; v < kSegV; ++v)
+    {
+        const int vn = (v + 1) % kSegV;
+        const auto base = static_cast<std::uint32_t>(metal.verts.size());
+        for (int i = 0; i <= kSegU; ++i)
+        {
+            const int ii = i % kSegU;
+            const Vec3 rdir = rad_out[ii];
+            const Vec3 p0 = spine[ii] + rdir * (kProf[v].x * kRadXY) + F * (kProf[v].y * kRadZ);
+            const Vec3 p1 = spine[ii] + rdir * (kProf[vn].x * kRadXY) + F * (kProf[vn].y * kRadZ);
+            const Vec3 n = normalize(rdir * (kProfN[v].x / kRadXY) + F * (kProfN[v].y / kRadZ));
+            const float u_tc = static_cast<float>(i) / static_cast<float>(kSegU);
+            metal.verts.push_back({p0, n, {u_tc, static_cast<float>(v) / kSegV}});
+            metal.verts.push_back({p1, n, {u_tc, static_cast<float>(v + 1) / kSegV}});
+        }
+        for (int i = 0; i < kSegU; ++i)
+        {
+            const auto a = base + static_cast<std::uint32_t>(i * 2);
+            const auto b = a + 1;
+            const auto c = a + 3;
+            const auto d = a + 2;
+            metal.indices.push_back(a); metal.indices.push_back(d); metal.indices.push_back(c);
+            metal.indices.push_back(a); metal.indices.push_back(c); metal.indices.push_back(b);
+        }
+    }
+
+    if (add_pave)
+    {
+        // Tight micro-pave VVS cluster along the proud exposed front arch of each Cuban link.
+        const float arc_angles[5] = {-0.96f, -0.48f, 0.0f, 0.48f, 0.96f};
+        for (float a : arc_angles)
+        {
+            const float lu = kStraight + kEndR * std::cos(a);
+            const float lv = kEndR * std::sin(a);
+            const float lw = 0.020f * (lu / (kStraight + kEndR)) * (lv / kEndR) + kRadZ * 0.94f;
+            const Vec3 dp = center + T * lu + S * lv + F * lw;
+            cuban_add_diamond(ice, dp, T, S, F, 0.026f, 0.021f);
+        }
+    }
+}
+
+void build_cuban_chain(MeshBuilder &metal, MeshBuilder &inlay, MeshBuilder &ice)
+{
+    metal.verts.clear();
+    metal.indices.clear();
+    inlay.verts.clear();
+    inlay.indices.clear();
+    ice.verts.clear();
+    ice.indices.clear();
+
+    // 1. Classic 22-inch heavy-pendant V-taper necklace drape (t=0 top clasp, t=0.5 bottom bail).
+    auto neck_pt = [](float t) -> Vec3 {
+        const float th = t * kTau;
+        const float drop = 0.5f * (1.0f - std::cos(th));
+        const float x = 0.98f * std::sin(th) * (1.0f - 0.24f * drop);
+        const float y = 0.72f + 1.06f * std::cos(th) - 0.14f * drop * drop;
+        const float z = -0.24f + 0.44f * drop;
+        return {x, y, z};
+    };
+
+    constexpr int kSamples = 1024;
+    std::vector<float> arc(kSamples + 1, 0.0f);
+    Vec3 prev = neck_pt(0.0f);
+    for (int i = 1; i <= kSamples; ++i)
+    {
+        const Vec3 cur = neck_pt(static_cast<float>(i) / static_cast<float>(kSamples));
+        arc[static_cast<std::size_t>(i)] = arc[static_cast<std::size_t>(i - 1)] + length(cur - prev);
+        prev = cur;
+    }
+    const float total_len = arc[kSamples];
+    auto t_at_s = [&](float s) -> float {
+        s = std::fmod(s, total_len);
+        if (s < 0.0f)
+            s += total_len;
+        int lo = 0, hi = kSamples;
+        while (lo + 1 < hi)
+        {
+            const int mid = (lo + hi) / 2;
+            if (arc[static_cast<std::size_t>(mid)] <= s)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        const float span = std::max(arc[static_cast<std::size_t>(hi)] -
+                                        arc[static_cast<std::size_t>(lo)], 1e-6f);
+        const float frac = (s - arc[static_cast<std::size_t>(lo)]) / span;
+        return (static_cast<float>(lo) + frac) / static_cast<float>(kSamples);
+    };
+
+    constexpr int kLinks = 44;
+    const float pitch_rad = radians(22.0f);
+    const float cp = std::cos(pitch_rad);
+    const float sp = std::sin(pitch_rad);
+    for (int i = 1; i < kLinks; ++i)
+    {
+        const float s = (static_cast<float>(i) / static_cast<float>(kLinks)) * total_len;
+        const float t = t_at_s(s);
+        const Vec3 p = neck_pt(t);
+        const Vec3 T = normalize(neck_pt(t_at_s(s + 0.01f)) - neck_pt(t_at_s(s - 0.01f)));
+        const Vec3 front_ref = normalize({p.x * 0.24f, (p.y - 0.65f) * 0.14f, 1.0f});
+        const Vec3 F0 = normalize(front_ref - T * dot(front_ref, T));
+        const Vec3 S0 = normalize(cross(F0, T));
+
+        // Pitch each link consistently in the curb direction + slight alternating roll to interlock.
+        const Vec3 Tp = normalize(T * cp + F0 * sp);
+        const Vec3 Fp = normalize(F0 * cp - T * sp);
+        const float roll = radians((i % 2 == 0) ? 10.0f : -10.0f);
+        const float cr = std::cos(roll);
+        const float sr = std::sin(roll);
+        const Vec3 Fl = normalize(Fp * cr + S0 * sr);
+        const Vec3 Sl = normalize(S0 * cr - Fp * sr);
+        const bool inside_bail = (std::abs(i - kLinks / 2) <= 1);
+        cuban_add_link(metal, ice, p, Tp, Sl, Fl, !inside_bail);
+    }
+
+    // 2. Top diamond-cut box-lock clasp + twin safety latches.
+    const Vec3 clasp_p = neck_pt(0.0f);
+    const Vec3 c_ax = {1.0f, 0.0f, 0.0f};
+    const Vec3 c_az = normalize({0.0f, 0.18f, 1.0f});
+    const Vec3 c_ay = normalize(cross(c_az, c_ax));
+    cuban_add_beveled_box(metal, clasp_p, c_ax, c_ay, c_az, 0.24f, 0.155f, 0.072f, 0.026f);
+    cuban_add_beveled_box(metal, clasp_p + c_ay * 0.165f - c_ax * 0.08f, c_ax, c_ay, c_az,
+                          0.055f, 0.026f, 0.026f, 0.008f);
+    cuban_add_beveled_box(metal, clasp_p - c_ay * 0.165f + c_ax * 0.08f, c_ax, c_ay, c_az,
+                          0.055f, 0.026f, 0.026f, 0.008f);
+    for (int k = -2; k <= 2; ++k)
+    {
+        cuban_add_diamond(ice, clasp_p + c_ax * (static_cast<float>(k) * 0.078f) + c_az * 0.070f,
+                          c_ax, c_ay, c_az, 0.026f, 0.018f);
+    }
+
+    // 3. Heavy iced-out curved VVS hanger bail wrapping the bottom chain drop.
+    constexpr int kBailSegs = 20;
+    const Vec3 bail_c = {0.0f, -0.45f, 0.19f};
+    const float bail_ry = 0.245f;
+    const float bail_rz = 0.145f;
+    const float bail_hw = 0.215f;
+    const float bail_ht = 0.046f;
+    static constexpr Vec2 kBailProf[8] = {
+        { 1.00f,  0.46f}, { 0.72f,  1.00f}, {-0.72f,  1.00f}, {-1.00f,  0.46f},
+        {-1.00f, -0.46f}, {-0.72f, -1.00f}, { 0.72f, -1.00f}, { 1.00f, -0.46f},
+    };
+    static constexpr Vec2 kBailN[8] = {
+        { 0.707f,  0.707f}, { 0.000f,  1.000f}, {-0.707f,  0.707f}, {-1.000f,  0.000f},
+        {-0.707f, -0.707f}, { 0.000f, -1.000f}, { 0.707f, -0.707f}, { 1.000f,  0.000f},
+    };
+    for (int v = 0; v < 8; ++v)
+    {
+        const int vn = (v + 1) % 8;
+        const auto base = static_cast<std::uint32_t>(metal.verts.size());
+        for (int i = 0; i <= kBailSegs; ++i)
+        {
+            const float a = static_cast<float>(i) / static_cast<float>(kBailSegs) * kTau;
+            const float ca = std::cos(a);
+            const float sa = std::sin(a);
+            // Slightly tapered toward the bottom connector for classic jeweler bail silhouette.
+            const float w_scale = lerpf(0.78f, 1.06f, 0.5f * (sa + 1.0f));
+            const Vec3 cp_pt = {0.0f, bail_c.y + bail_ry * sa, bail_c.z + bail_rz * ca};
+            const Vec3 out_r = normalize({0.0f, sa / bail_ry, ca / bail_rz});
+            const Vec3 p0 = {kBailProf[v].x * bail_hw * w_scale,
+                             cp_pt.y + out_r.y * (kBailProf[v].y * bail_ht),
+                             cp_pt.z + out_r.z * (kBailProf[v].y * bail_ht)};
+            const Vec3 p1 = {kBailProf[vn].x * bail_hw * w_scale,
+                             cp_pt.y + out_r.y * (kBailProf[vn].y * bail_ht),
+                             cp_pt.z + out_r.z * (kBailProf[vn].y * bail_ht)};
+            const Vec3 n = normalize({kBailN[v].x, out_r.y * kBailN[v].y, out_r.z * kBailN[v].y});
+            const float u_tc = static_cast<float>(i) / static_cast<float>(kBailSegs);
+            metal.verts.push_back({p0, n, {u_tc, static_cast<float>(v) / 8.0f}});
+            metal.verts.push_back({p1, n, {u_tc, static_cast<float>(v + 1) / 8.0f}});
+        }
+        for (int i = 0; i < kBailSegs; ++i)
+        {
+            const auto a = base + static_cast<std::uint32_t>(i * 2);
+            metal.indices.push_back(a); metal.indices.push_back(a + 2); metal.indices.push_back(a + 3);
+            metal.indices.push_back(a); metal.indices.push_back(a + 3); metal.indices.push_back(a + 1);
+        }
+    }
+    // 3x5 diamond pave grid across the front curved face of the bail.
+    for (int row = 0; row < 5; ++row)
+    {
+        const float a = lerpf(-0.92f, 0.92f, static_cast<float>(row) / 4.0f);
+        const float ca = std::cos(a);
+        const float sa = std::sin(a);
+        const float w_scale = lerpf(0.78f, 1.06f, 0.5f * (sa + 1.0f));
+        const Vec3 out_r = normalize({0.0f, sa / bail_ry, ca / bail_rz});
+        const Vec3 tang_y = normalize(cross({1.0f, 0.0f, 0.0f}, out_r));
+        const Vec3 base_p = {0.0f, bail_c.y + bail_ry * sa, bail_c.z + bail_rz * ca};
+        for (int col = -1; col <= 1; ++col)
+        {
+            const Vec3 dp = base_p + Vec3{static_cast<float>(col) * 0.095f * w_scale, 0.0f, 0.0f} +
+                            out_r * (bail_ht * 0.94f);
+            cuban_add_diamond(ice, dp, {1.0f, 0.0f, 0.0f}, tang_y, out_r, 0.036f, 0.027f);
+        }
+    }
+
+    // Sturdy jump ring & top lug cleanly seated above the medallion bezel (zero clip-through).
+    const Mat4 jr_xf = Mat4::translation({0.0f, -0.71f, 0.20f}) * Mat4::rotation_y(kPi * 0.5f);
+    metal.build_torus(0.068f, 0.030f, 18, 10, jr_xf);
+    cuban_add_beveled_box(metal, {0.0f, -0.785f, 0.20f}, {1.0f, 0.0f, 0.0f},
+                          {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, 0.16f, 0.048f, 0.068f, 0.016f);
+
+    // 4. Custom chamfered-octagon GRAPHIX medallion pendant plaque.
+    const float py = -1.29f;
+    const float z_front = 0.295f;
+    const float z_inlay = 0.252f;
+    const float z_back = 0.105f;
+    const float z_back_rec = 0.128f;
+    const float bev = 0.030f;
+
+    Vec2 o_out[8], o_lip[8], i_lip[8], o_mid[8];
+    cuban_make_chamfer_oct(1.36f, 0.49f, 0.18f, o_out);
+    cuban_make_chamfer_oct(1.36f - bev, 0.49f - bev, 0.18f - bev * 0.55f, o_lip);
+    cuban_make_chamfer_oct(1.17f, 0.32f, 0.11f, i_lip);
+    cuban_make_chamfer_oct(1.25f, 0.39f, 0.135f, o_mid);
+
+    auto P3 = [&](Vec2 p, float z) -> Vec3 { return {p.x, py + p.y, z}; };
+    const Vec3 p_center = {0.0f, py, (z_front + z_back) * 0.5f};
+
+    for (int k = 0; k < 8; ++k)
+    {
+        const int kn = (k + 1) % 8;
+        const Vec2 m2 = (o_out[k] + o_out[kn]) * 0.5f;
+        const Vec2 out2 = m2 * (1.0f / std::max(length(m2), 1e-6f));
+        const Vec3 out3 = {out2.x, out2.y, 0.0f};
+
+        // Front flat diamond bezel rim
+        cuban_add_quad_out(metal, P3(i_lip[k], z_front), P3(o_lip[k], z_front),
+                           P3(o_lip[kn], z_front), P3(i_lip[kn], z_front), {0.0f, 0.0f, 1.0f});
+        // Inner vertical cavity wall dropping to obsidian inlay
+        cuban_add_quad_out(metal, P3(i_lip[k], z_inlay), P3(i_lip[k], z_front),
+                           P3(i_lip[kn], z_front), P3(i_lip[kn], z_inlay), -out3);
+        // Outer front 45-deg chamfer
+        cuban_add_quad_out(metal, P3(o_lip[k], z_front), P3(o_out[k], z_front - bev),
+                           P3(o_out[kn], z_front - bev), P3(o_lip[kn], z_front),
+                           normalize(out3 + Vec3{0.0f, 0.0f, 1.0f}));
+        // Outer vertical band
+        cuban_add_quad_out(metal, P3(o_out[k], z_front - bev), P3(o_out[k], z_back + bev),
+                           P3(o_out[kn], z_back + bev), P3(o_out[kn], z_front - bev), out3);
+        // Outer rear 45-deg chamfer
+        cuban_add_quad_out(metal, P3(o_out[k], z_back + bev), P3(o_lip[k], z_back),
+                           P3(o_lip[kn], z_back), P3(o_out[kn], z_back + bev),
+                           normalize(out3 + Vec3{0.0f, 0.0f, -1.0f}));
+        // Rear solid stepped gallery border & recessed solid backplate
+        cuban_add_quad_out(metal, P3(o_lip[k], z_back), P3(i_lip[k], z_back),
+                           P3(i_lip[kn], z_back), P3(o_lip[kn], z_back), {0.0f, 0.0f, -1.0f});
+        cuban_add_quad_out(metal, P3(i_lip[k], z_back), P3(i_lip[k], z_back_rec),
+                           P3(i_lip[kn], z_back_rec), P3(i_lip[kn], z_back), -out3);
+        cuban_add_tri(metal, {0.0f, py, z_back_rec}, P3(i_lip[kn], z_back_rec),
+                      P3(i_lip[k], z_back_rec), {0.0f, 0.0f, -1.0f});
+
+        // Glossy smoked obsidian enamel front inlay (slightly expanded by 0.004 to avoid seams)
+        const Vec2 e0 = i_lip[k] * 1.004f;
+        const Vec2 e1 = i_lip[kn] * 1.004f;
+        cuban_add_tri(inlay, {0.0f, py, z_inlay}, P3(e0, z_inlay), P3(e1, z_inlay),
+                      {0.0f, 0.0f, 1.0f});
+    }
+    (void)p_center;
+
+    // 5. Tightly packed prong-set VVS diamond halo around the pendant bezel (accented corners).
+    for (int k = 0; k < 8; ++k)
+    {
+        const Vec2 a = o_mid[k];
+        const Vec2 b = o_mid[(k + 1) % 8];
+        const float seg_len = length(b - a);
+        const int count = std::max(1, static_cast<int>(std::round(seg_len / 0.092f)));
+        for (int j = 0; j < count; ++j)
+        {
+            const float f = static_cast<float>(j) / static_cast<float>(count);
+            const Vec2 q = a + (b - a) * f;
+            const bool is_corner = (j == 0);
+            const float r = is_corner ? 0.050f : 0.043f;
+            const float h = is_corner ? 0.034f : 0.029f;
+            cuban_add_diamond(ice, {q.x, py + q.y, z_front - 0.002f},
+                              {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, r, h);
+        }
+    }
+}
+
 bool icontains(const char *hay, const char *needle)
 {
     if (!hay || !needle)
@@ -1131,6 +1643,12 @@ void Scene3D::build_static_meshes()
     smb.build_star(0.24f, 0.055f);
     star_mesh_.upload(smb.verts, smb.indices);
 
+    MeshBuilder cm_metal, cm_inlay, cm_ice;
+    build_cuban_chain(cm_metal, cm_inlay, cm_ice);
+    cuban_metal_mesh_.upload(cm_metal.verts, cm_metal.indices);
+    cuban_inlay_mesh_.upload(cm_inlay.verts, cm_inlay.indices);
+    cuban_ice_mesh_.upload(cm_ice.verts, cm_ice.indices);
+
     // Ambient starfield dust
     constexpr int kDust = 180;
     std::vector<float> dust(kDust * 4);
@@ -1318,6 +1836,9 @@ void Scene3D::release()
     rings_mesh_.destroy();
     wings_mesh_.destroy();
     star_mesh_.destroy();
+    cuban_metal_mesh_.destroy();
+    cuban_inlay_mesh_.destroy();
+    cuban_ice_mesh_.destroy();
     for (auto &part : roadster_parts_)
         part.mesh.destroy();
     roadster_parts_.clear();
@@ -1333,6 +1854,35 @@ void Scene3D::release()
 
 void Scene3D::rebuild_text(const StudioState &state)
 {
+    auto record_bounds = [&](const std::vector<Vertex3D> &verts) {
+        if (verts.empty())
+        {
+            text_half_w_ = 2.0f;
+            text_half_h_ = 0.5f;
+            text_center_x_ = 0.0f;
+            text_center_y_ = 0.0f;
+            text_half_d_ = 0.24f;
+            return;
+        }
+        float min_x = verts[0].pos.x, max_x = verts[0].pos.x;
+        float min_y = verts[0].pos.y, max_y = verts[0].pos.y;
+        float min_z = verts[0].pos.z, max_z = verts[0].pos.z;
+        for (const auto &v : verts)
+        {
+            min_x = std::min(min_x, v.pos.x);
+            max_x = std::max(max_x, v.pos.x);
+            min_y = std::min(min_y, v.pos.y);
+            max_y = std::max(max_y, v.pos.y);
+            min_z = std::min(min_z, v.pos.z);
+            max_z = std::max(max_z, v.pos.z);
+        }
+        text_center_x_ = 0.5f * (min_x + max_x);
+        text_center_y_ = 0.5f * (min_y + max_y);
+        text_half_w_ = std::max(0.5f * (max_x - min_x), 0.10f);
+        text_half_h_ = std::max(0.5f * (max_y - min_y), 0.08f);
+        text_half_d_ = std::max(0.5f * (max_z - min_z), 0.04f);
+    };
+
     const std::string custom_path = state.active_custom_font_path();
     if (!custom_path.empty())
     {
@@ -1340,6 +1890,7 @@ void Scene3D::rebuild_text(const StudioState &state)
         std::vector<std::uint32_t> indices;
         if (font3d::build_word_mesh(custom_path, state.word, state.extrude_depth, verts, indices))
         {
+            record_bounds(verts);
             text_mesh_.upload(verts, indices);
             return;
         }
@@ -1347,6 +1898,7 @@ void Scene3D::rebuild_text(const StudioState &state)
     }
     MeshBuilder mb;
     mb.build_word(state.word, state.font_style, state.extrude_depth);
+    record_bounds(mb.verts);
     text_mesh_.upload(mb.verts, mb.indices);
 }
 
@@ -1367,7 +1919,8 @@ void Scene3D::draw_mesh(const GlMesh &mesh, const Mat4 &model, MatRole role,
     glUniform4f(u_base_color_, col.x, col.y, col.z, state.roughness);
     glUniform4f(u_finish_params_, static_cast<float>(state.finish_index), state.elapsed,
                 static_cast<float>(role), state.color_preset == 3 ? 1.0f : 0.0f);
-    glUniform4f(u_extra_params_, fin.metalness, fin.clearcoat, fin.env_intensity, 0.0f);
+    const float dancing_flag = (state.chain_diamonds == ChainDiamonds::dancing) ? 1.0f : 0.0f;
+    glUniform4f(u_extra_params_, fin.metalness, fin.clearcoat, fin.env_intensity, dancing_flag);
 
     glBindVertexArray(mesh.vao);
     glDrawElements(GL_TRIANGLES, mesh.index_count, GL_UNSIGNED_INT, nullptr);
@@ -1508,6 +2061,7 @@ void Scene3D::render_with_options(const StudioState &state, const RenderOptions 
 
     const bool show_text = (state.subject == SubjectMode::text || state.subject == SubjectMode::both);
     const bool show_car = (state.subject == SubjectMode::roadster || state.subject == SubjectMode::both);
+    const bool show_cuban = (state.subject == SubjectMode::cuban);
 
     if (show_text)
     {
@@ -1535,6 +2089,24 @@ void Scene3D::render_with_options(const StudioState &state, const RenderOptions 
             }
             draw_mesh(part.mesh, pm, part.role, state, {}, false);
         }
+    }
+
+    if (show_cuban)
+    {
+        const Mat4 cb = pivot * Mat4::translation({0.0f, -0.02f, 0.0f}) * Mat4::scaling(1.18f);
+        draw_mesh(cuban_metal_mesh_, cb, MatRole::paint, state, {}, false);
+        draw_mesh(cuban_inlay_mesh_, cb, MatRole::glass, state, {}, false);
+        const bool has_diamonds = (state.chain_diamonds != ChainDiamonds::plain);
+        if (has_diamonds)
+            draw_mesh(cuban_ice_mesh_, cb, MatRole::diamond, state, {0.96f, 0.99f, 1.00f}, true);
+
+        // Auto-fit the live 3D word (default "GRAPHIX" or user's custom text/font) inside the plaque.
+        const float fit = std::min(1.04f / text_half_w_, 0.250f / text_half_h_);
+        const float depth_scale = 0.052f / text_half_d_;
+        const Mat4 pm = cb * Mat4::translation({0.0f, -1.29f, 0.300f}) *
+                        Mat4::scaling({fit, fit, depth_scale}) *
+                        Mat4::translation({-text_center_x_, -text_center_y_, 0.0f});
+        draw_mesh(text_mesh_, pm, has_diamonds ? MatRole::iced_pave : MatRole::paint, state, {}, false);
     }
 
     if (state.show_wings)

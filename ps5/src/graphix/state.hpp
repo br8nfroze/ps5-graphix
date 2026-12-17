@@ -16,7 +16,19 @@ enum class SubjectMode : int
     text = 0,
     roadster = 1,
     both = 2,
+    cuban = 3,
+    count = 4,
 };
+constexpr int kSubjectCount = static_cast<int>(SubjectMode::count);
+
+enum class ChainDiamonds : int
+{
+    plain = 0,
+    iced = 1,
+    dancing = 2,
+    count = 3,
+};
+constexpr int kChainDiamondCount = static_cast<int>(ChainDiamonds::count);
 
 enum class FontStyle : int
 {
@@ -81,8 +93,9 @@ enum class ExportDest : int
 
 struct CustomFontEntry
 {
-    std::string name; // display name (filename stem)
-    std::string path; // full path to .ttf / .otf
+    std::string name;       // display name (SFNT full name or filename stem)
+    std::string path;       // full path to .ttf / .otf
+    bool is_system = false; // true when sourced from PS5 internal system fonts
 };
 
 struct FinishDef
@@ -139,14 +152,19 @@ constexpr ColorPresetDef kColorPresets[kColorPresetCount] = {
 };
 
 constexpr const char *kWordPresets[] = {
-    "GRAPHIX", "PS5", "Y2K", "CHROME", "CYBER", "SIGIL", "VOID", "ROADSTER", "PROSPERO",
+    "GRAPHIX", "PS5", "STUDIO", "CHROME", "CYBER", "SIGIL", "VOID", "ROADSTER", "PROSPERO",
 };
 constexpr int kWordPresetCount = static_cast<int>(sizeof(kWordPresets) / sizeof(kWordPresets[0]));
 
-constexpr const char *kSubjectNames[3] = {"3D Text", "Tesla Roadster", "Text + Car"};
-constexpr const char *kFontStyleNames[3] = {"Y2K Wide", "Cybersigilism", "Neo-Tribal"};
-constexpr const char *kSpinModeNames[3] = {"Y-Turntable", "Y2K Wobble", "3D Tumble"};
-constexpr const char *kBgModeNames[3] = {"OLED Black", "Y2K Cyber Grid", "Chroma Green"};
+constexpr const char *kSubjectNames[kSubjectCount] = {
+    "3D Text", "Tesla Roadster", "Text + Car", "Cuban Chain",
+};
+constexpr const char *kChainDiamondNames[kChainDiamondCount] = {
+    "Plain", "Iced", "Dancing",
+};
+constexpr const char *kFontStyleNames[3] = {"Wide", "Cybersigilism", "Neo-Tribal"};
+constexpr const char *kSpinModeNames[3] = {"Y-Turntable", "Wobble", "3D Tumble"};
+constexpr const char *kBgModeNames[3] = {"OLED Black", "Cyber Grid", "Chroma Green"};
 constexpr const char *kTabNames[5] = {"STUDIO", "PAINT", "STARS", "EXPORT", "AUDIO"};
 
 constexpr const char *kExportFormatNames[6] = {
@@ -220,6 +238,7 @@ inline int export_fps_value(ExportFormat fmt, int index)
 struct StudioState
 {
     SubjectMode subject = SubjectMode::text;
+    ChainDiamonds chain_diamonds = ChainDiamonds::iced;
     std::string word = "GRAPHIX";
     int word_preset = 0;
     FontStyle font_style = FontStyle::y2k;
@@ -336,6 +355,14 @@ struct StudioState
             static_cast<std::size_t>(custom_font_index) < custom_fonts.size())
             return custom_fonts[static_cast<std::size_t>(custom_font_index)].path;
         return {};
+    }
+
+    bool active_font_is_system() const
+    {
+        if (custom_font_index >= 0 &&
+            static_cast<std::size_t>(custom_font_index) < custom_fonts.size())
+            return custom_fonts[static_cast<std::size_t>(custom_font_index)].is_system;
+        return false;
     }
 
     std::string export_dest_path() const

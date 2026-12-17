@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -80,14 +81,55 @@ void rescan_custom_fonts(graphix::StudioState &state, const graphix::storage::Ro
 {
     const std::string prev_path = state.active_custom_font_path();
     graphix::font3d::clear_cache();
-    std::vector<std::string> dirs;
-    dirs.push_back(roots.fonts_dir);
-    if (roots.elevated)
-        dirs.emplace_back("/mnt/usb0/GRAPHIX/fonts");
-    if (roots.fonts_dir != "/download0/graphix/fonts")
-        dirs.emplace_back("/download0/graphix/fonts");
 
-    state.custom_fonts = graphix::font3d::scan_fonts(dirs);
+    std::vector<std::string> user_dirs;
+    user_dirs.push_back(roots.fonts_dir);
+    if (roots.elevated)
+        user_dirs.emplace_back("/mnt/usb0/GRAPHIX/fonts");
+    if (roots.fonts_dir != "/download0/graphix/fonts")
+        user_dirs.emplace_back("/download0/graphix/fonts");
+
+    std::vector<graphix::CustomFontEntry> user_fonts = graphix::font3d::scan_fonts(user_dirs, false);
+    const std::vector<std::string> sys_dirs = {
+        "/preinst/common/font",
+        "/system/common/font2",
+        "/system/common/font",
+    };
+    std::vector<graphix::CustomFontEntry> sys_fonts = graphix::font3d::scan_fonts(sys_dirs, true);
+
+    auto lower_eq = [](const std::string &a, const std::string &b) {
+        if (a.size() != b.size())
+            return false;
+        for (std::size_t i = 0; i < a.size(); ++i)
+        {
+            if (std::tolower(static_cast<unsigned char>(a[i])) !=
+                std::tolower(static_cast<unsigned char>(b[i])))
+                return false;
+        }
+        return true;
+    };
+
+    const std::size_t user_count = user_fonts.size();
+    std::size_t sys_count = 0;
+    state.custom_fonts = std::move(user_fonts);
+    for (auto &sf : sys_fonts)
+    {
+        bool dup = false;
+        for (const auto &ef : state.custom_fonts)
+        {
+            if (ef.path == sf.path || lower_eq(ef.name, sf.name))
+            {
+                dup = true;
+                break;
+            }
+        }
+        if (!dup)
+        {
+            state.custom_fonts.push_back(std::move(sf));
+            ++sys_count;
+        }
+    }
+
     state.custom_font_index = -1;
     if (!prev_path.empty())
     {
@@ -102,8 +144,8 @@ void rescan_custom_fonts(graphix::StudioState &state, const graphix::storage::Ro
         state.text_dirty = true;
     }
 
-    hui::sys::log("[GRAPHIX] custom fonts scanned: count=%zu dir=%s", state.custom_fonts.size(),
-                  roots.fonts_dir.c_str());
+    hui::sys::log("[GRAPHIX] fonts scanned: custom=%zu system=%zu total=%zu dir=%s", user_count,
+                  sys_count, state.custom_fonts.size(), roots.fonts_dir.c_str());
     if (notify)
     {
         if (state.custom_fonts.empty())
@@ -113,8 +155,15 @@ void rescan_custom_fonts(graphix::StudioState &state, const graphix::storage::Ro
         else
         {
             char msg[96];
-            std::snprintf(msg, sizeof(msg), "Found %zu custom font%s", state.custom_fonts.size(),
-                          state.custom_fonts.size() == 1 ? "" : "s");
+            if (user_count > 0 && sys_count > 0)
+                std::snprintf(msg, sizeof(msg), "Found %zu custom + %zu PS5 fonts", user_count,
+                              sys_count);
+            else if (sys_count > 0)
+                std::snprintf(msg, sizeof(msg), "Found %zu PS5 system font%s", sys_count,
+                              sys_count == 1 ? "" : "s");
+            else
+                std::snprintf(msg, sizeof(msg), "Found %zu custom font%s", user_count,
+                              user_count == 1 ? "" : "s");
             state.show_toast(msg, 2.6f);
         }
     }

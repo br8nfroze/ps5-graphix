@@ -54,39 +54,19 @@ void stbi_append_cb(void *context, void *data, int size)
                                                     static_cast<std::size_t>(size));
 }
 
-struct Mp4WriteCtx
+int mp4_mem_write_cb(int64_t offset, const void *buffer, size_t size, void *token)
 {
-    int *fd;
-    bool *err;
-};
-
-int mp4_write_cb(int64_t offset, const void *buffer, size_t size, void *token)
-{
-    auto *ctx = static_cast<Mp4WriteCtx *>(token);
-    if (!ctx || !ctx->fd || *ctx->fd < 0)
+    auto *buf = static_cast<std::string *>(token);
+    if (!buf || offset < 0)
         return 1;
-    if (::lseek(*ctx->fd, static_cast<off_t>(offset), SEEK_SET) < 0)
-    {
-        if (ctx->err)
-            *ctx->err = true;
+    if (size == 0)
+        return 0;
+    const std::size_t uoff = static_cast<std::size_t>(offset);
+    if (uoff > (128u << 20) || size > (128u << 20) || uoff + size > (128u << 20))
         return 1;
-    }
-    const auto *ptr = static_cast<const char *>(buffer);
-    size_t left = size;
-    while (left > 0)
-    {
-        const ssize_t n = ::write(*ctx->fd, ptr, left);
-        if (n <= 0)
-        {
-            if (n < 0 && errno == EINTR)
-                continue;
-            if (ctx->err)
-                *ctx->err = true;
-            return 1;
-        }
-        ptr += n;
-        left -= static_cast<size_t>(n);
-    }
+    if (uoff + size > buf->size())
+        buf->resize(uoff + size, '\0');
+    std::memcpy(buf->data() + uoff, buffer, size);
     return 0;
 }
 
@@ -112,8 +92,11 @@ std::string sanitize_stem(const std::string &raw)
     {
         if (std::isalnum(c) || c == '_' || c == '-')
             out.push_back(static_cast<char>(c));
-        else if (c == ' ')
-            out.push_back('_');
+        else if (c == ' ' || c == '/')
+        {
+            if (!out.empty() && out.back() != '_')
+                out.push_back('_');
+        }
     }
     if (out.empty())
         out = "GRAPHIX";
@@ -170,12 +153,21 @@ std::string build_output_path(const std::string &dir, const StudioState &state, 
         return dir + "/" + stem + ext;
     }
 
-    const std::string subj =
-        (state.subject == SubjectMode::roadster) ? "ROADSTER" : sanitize_stem(state.word);
+    std::string subj;
+    if (state.subject == SubjectMode::roadster)
+        subj = "ROADSTER";
+    else if (state.subject == SubjectMode::cuban)
+    {
+        const std::string w = sanitize_stem(state.word);
+        subj = (w == "GRAPHIX") ? "CUBAN_CHAIN" : ("CUBAN_" + w);
+    }
+    else
+        subj = sanitize_stem(state.word);
     std::string fin = sanitize_stem(kFinishes[state.finish_index].name);
     for (char &c : fin)
         c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    const std::string prefix = "GRAPHIX_" + subj + "_" + fin;
+    const std::string prefix =
+        (subj == "GRAPHIX") ? ("GRAPHIX_" + fin) : ("GRAPHIX_" + subj + "_" + fin);
     for (int n = 1; n <= 9999; ++n)
     {
         char buf[32];
@@ -279,11 +271,8 @@ void Exporter::cleanup_encoder(bool remove_temp)
         MP4E_close(mux);
         mp4_mux_ = nullptr;
     }
-    if (mp4_fd_ >= 0)
-    {
-        ::close(mp4_fd_);
-        mp4_fd_ = -1;
-    }
+    mp4_buf_.clear();
+    mp4_buf_.shrink_to_fit();
     if (h264_enc_)
     {
         std::free(h264_enc_);
@@ -630,13 +619,9 @@ bool Exporter::finish_gif(std::string *err_out)
     return true;
 }
 
-namespace
-{
-Mp4WriteCtx g_mp4_ctx{nullptr, nullptr};
-}
-
 bool Exporter::begin_mp4(const std::string &tmp_path, std::string *err_out)
 {
+    (void)tmp_path;
     H264E_create_param_t par{};
     par.width = width_;
     par.height = height_;
@@ -674,17 +659,11 @@ bool Exporter::begin_mp4(const std::string &tmp_path, std::string *err_out)
         return false;
     }
 
-    mp4_write_err_ = false;
-    mp4_fd_ = ::open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (mp4_fd_ < 0)
-    {
-        if (err_out)
-            *err_out = std::string("open: ") + std::strerror(errno);
-        return false;
-    }
+    mp4_buf_.clear();
+    mp4_buf_.reserve(static_cast<std::size_t>(total_frames_) *
+                     (width_ >= 1920 ? 60000u : 35000u));
 
-    g_mp4_ctx = {&mp4_fd_, &mp4_write_err_};
-    MP4E_mux_t *mux = MP4E_open(0, 0, &g_mp4_ctx, mp4_write_cb);
+    MP4E_mux_t *mux = MP4E_open(0, 0, &mp4_buf_, mp4_mem_write_cb);
     if (!mux)
     {
         if (err_out)
@@ -790,11 +769,18 @@ bool Exporter::write_mp4_frame(std::string *err_out)
             --rem;
             continue;
         }
-        if (mp4_h26x_write_nal(wr, p, static_cast<int>(nsz), dur_90k) != MP4E_STATUS_OK ||
-            mp4_write_err_)
+        const int mrc = mp4_h26x_write_nal(wr, p, static_cast<int>(nsz), dur_90k);
+        if (mrc != MP4E_STATUS_OK)
         {
+            const int ntype = (nsz > 4) ? (p[4] & 31) : -1;
+            hui::sys::log("[GRAPHIX] mp4_h26x_write_nal rc=%d frame=%d nsz=%zu ntype=%d buf=%zu",
+                          mrc, current_frame_, nsz, ntype, mp4_buf_.size());
             if (err_out)
-                *err_out = "MP4 mux write failed";
+            {
+                char eb[64];
+                std::snprintf(eb, sizeof(eb), "MP4 mux err %d (f%d)", mrc, current_frame_);
+                *err_out = eb;
+            }
             return false;
         }
         p += nsz;
@@ -819,23 +805,17 @@ bool Exporter::finish_mp4(std::string *err_out)
         ok = (MP4E_close(mux) == MP4E_STATUS_OK);
         mp4_mux_ = nullptr;
     }
-    if (mp4_fd_ >= 0)
-    {
-        (void)::fsync(mp4_fd_);
-        if (::close(mp4_fd_) != 0)
-            ok = false;
-        mp4_fd_ = -1;
-    }
-    if (!ok || mp4_write_err_)
+    if (!ok || mp4_buf_.empty())
     {
         if (err_out)
             *err_out = "MP4 finalize failed";
         return false;
     }
-    if (::rename(temp_path_.c_str(), final_path_.c_str()) != 0)
+    const std::string write_err = hui::save::write_atomic(final_path_, mp4_buf_);
+    if (!write_err.empty())
     {
         if (err_out)
-            *err_out = std::string("rename: ") + std::strerror(errno);
+            *err_out = write_err;
         return false;
     }
     if (final_path_.rfind("/data/", 0) == 0)

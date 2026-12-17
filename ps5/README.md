@@ -12,8 +12,8 @@ Native C++20 / OpenGL 4.6 Core (GLSL 4.60) PlayStation 5 build of **GRAPHIX** �
   - **Stills:** `PNG`, `JPG`, `BMP`, `TGA` (`1080p`, `1440p`, `4K UHD`, `1080×1080` square), with optional true **Transparent** alpha for `PNG` and `TGA`.
   - **Seamless `360°` Loops:** Animated `GIF` (`480p`, `720p`, `540×540`; `2/4/6s`; `15/24 fps`) and `H.264 MP4` (`720p`, `1080p`, `720×720`; `2/4/6s`; `24/30 fps`, `yuv420p`).
   - **Save locations:** `/data/GRAPHIX/exports`, `/data/LiveShell/video`, `/mnt/usb0/GRAPHIX` (when USB is attached), or `/download0/graphix/exports` fallback.
-- **Custom 3D Font Import (`.ttf` & `.otf`):** Drop any TrueType or OpenType font into `/data/GRAPHIX/fonts/` (or `/mnt/usb0/GRAPHIX/fonts/`), press **Import .TTF / .OTF** in the `STUDIO` tab to rescan, and pick it alongside the 3 built-in styles (`Y2K Wide`, `Cybersigilism`, `Neo-Tribal`). Outlines are extruded in 3D with hole cutouts (`A`, `B`, `O`, `R`, `8`, etc.) and crease-aware smooth side normals.
-- **12 automotive paint finishes**, 8 presets + custom RGB + DualSense light bar sync, unlimited 3D 4-point star sparkles, Blender Tesla Roadster GLB, and looping MP3 BGM.
+- **PS5 System & Custom 3D Fonts (`.ttf` & `.otf`):** Automatically scans the console's own internal system fonts at runtime (`/preinst/common/font`, `/system/common/font2` — none are bundled in the repo or release) alongside any custom `.ttf`/`.otf` fonts dropped into `/data/GRAPHIX/fonts/` or `/mnt/usb0/GRAPHIX/fonts/`. Reads real SFNT font names and extrudes outlines in 3D with hole cutouts (`A`, `B`, `O`, `R`, `8`, etc.) and crease-aware smooth side normals alongside the 3 built-in styles (`Wide`, `Cybersigilism`, `Neo-Tribal`).
+- **3D Models & Finishes:** `3D Text`, Blender `Tesla Roadster` GLB, `Text + Car`, and procedural C++ **`Cuban Chain`** (44 diamond-cut interlocking links, live custom-text medallion, and `Chain Diamonds` toggle: `Plain` / `Iced` / `Dancing`), 12 automotive paint finishes, 8 presets + custom RGB + DualSense light bar sync, unlimited 3D 4-point star sparkles, and looping MP3 BGM.
 
 ## Build (WSL2 / Ubuntu / Linux)
 

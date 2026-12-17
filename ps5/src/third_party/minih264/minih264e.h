@@ -376,6 +376,16 @@ void H264E_set_vbv_state(
 #define __BIG_ENDIAN __ORDER_BIG_ENDIAN__
 #elif defined(__OpenBSD__) || defined(__NetBSD__) || defined(__FreeBSD__) || defined(__DragonFly__)
 #include <sys/endian.h>
+// GRAPHIX patch: BSD <sys/endian.h> (incl. PS5 / x86_64-sie-ps5) defines _BYTE_ORDER /
+// BYTE_ORDER but not the glibc-style __BYTE_ORDER / __BIG_ENDIAN tested below. Left
+// undefined, `__BYTE_ORDER == __BIG_ENDIAN` evaluates 0 == 0 and disables SWAP32,
+// corrupting the bitstream on little-endian x86-64. Use the compiler's macros.
+#ifndef __BYTE_ORDER
+#define __BYTE_ORDER __BYTE_ORDER__
+#endif
+#ifndef __BIG_ENDIAN
+#define __BIG_ENDIAN __ORDER_BIG_ENDIAN__
+#endif
 #elif defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__)
 // Other GCC/Clang targets (e.g. bare-metal or RTOS toolchains): use compiler-provided byte order.
 #ifndef __BYTE_ORDER

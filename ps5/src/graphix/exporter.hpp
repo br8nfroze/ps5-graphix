@@ -84,12 +84,11 @@ class Exporter
     void *gif_writer_ = nullptr;
 
     // MP4 / H.264 opaque handles (heap-allocated to keep minih264e/minimp4 out of header)
-    int mp4_fd_ = -1;
-    bool mp4_write_err_ = false;
     void *mp4_mux_ = nullptr;
     void *mp4_h264_ = nullptr;
     void *h264_enc_ = nullptr;
     void *h264_scratch_ = nullptr;
+    std::string mp4_buf_; // in-memory mux target, flushed atomically via write_atomic
     std::vector<std::uint8_t> yuv_y_;
     std::vector<std::uint8_t> yuv_u_;
     std::vector<std::uint8_t> yuv_v_;

@@ -154,10 +154,24 @@ void StudioUI::adjust_row(StudioState &s, int dir, std::vector<CueEvent> &cues)
 
     if (s.active_tab == MenuTab::studio)
     {
-        switch (s.focus_row)
+        const bool is_cuban = (s.subject == SubjectMode::cuban);
+        if (is_cuban && s.focus_row == 1)
+        {
+            s.chain_diamonds = static_cast<ChainDiamonds>(
+                (static_cast<int>(s.chain_diamonds) + dir + kChainDiamondCount) %
+                kChainDiamondCount);
+            const char *cd_toast[kChainDiamondCount] = {"Chain: Plain", "Chain: Iced",
+                                                        "Chain: Dancing Diamonds"};
+            s.show_toast(cd_toast[static_cast<int>(s.chain_diamonds)]);
+            emit(cues, Cue::select);
+            return;
+        }
+        const int logical = (is_cuban && s.focus_row > 1) ? (s.focus_row - 1) : s.focus_row;
+        switch (logical)
         {
         case 0:
-            s.subject = static_cast<SubjectMode>((static_cast<int>(s.subject) + dir + 3) % 3);
+            s.subject = static_cast<SubjectMode>((static_cast<int>(s.subject) + dir + kSubjectCount) %
+                                                 kSubjectCount);
             s.show_toast(std::string("Subject: ") + kSubjectNames[static_cast<int>(s.subject)]);
             emit(cues, Cue::select);
             break;
@@ -184,7 +198,8 @@ void StudioUI::adjust_row(StudioState &s, int dir, std::vector<CueEvent> &cues)
                 s.custom_font_index = next - 3;
             }
             s.text_dirty = true;
-            s.show_toast("Font: " + s.active_font_label());
+            s.show_toast("Font: " + s.active_font_label() +
+                         (s.active_font_is_system() ? " (PS5)" : ""));
             emit(cues, Cue::select);
             break;
         }
@@ -355,19 +370,26 @@ void StudioUI::activate_row(StudioState &s, std::vector<CueEvent> &cues)
 {
     if (s.active_tab == MenuTab::studio)
     {
-        if (s.focus_row == 1)
+        const bool is_cuban = (s.subject == SubjectMode::cuban);
+        if (is_cuban && s.focus_row == 1)
+        {
+            adjust_row(s, 1, cues);
+            return;
+        }
+        const int logical = (is_cuban && s.focus_row > 1) ? (s.focus_row - 1) : s.focus_row;
+        if (logical == 1)
         {
             s.request_ime = true;
             emit(cues, Cue::modal_open);
             return;
         }
-        if (s.focus_row == 4)
+        if (logical == 4)
         {
             s.request_rescan_fonts = true;
             emit(cues, Cue::select);
             return;
         }
-        if (s.focus_row == 10)
+        if (logical == 10)
         {
             s.reset_camera();
             s.show_toast("Camera reset");
@@ -551,7 +573,11 @@ void StudioUI::update(StudioState &s, const hui::InputFrame &input, float dt,
         // D-pad navigates & adjusts panel (keep Left Stick free to orbit 3D model smoothly!)
         if (!input.nav_from_stick)
         {
-            const int rows = row_count_for_tab(s.active_tab);
+            const int rows = (s.active_tab == MenuTab::studio && s.subject == SubjectMode::cuban)
+                                 ? 12
+                                 : row_count_for_tab(s.active_tab);
+            if (s.focus_row >= rows)
+                s.focus_row = rows - 1;
             if (input.nav == Direction::down)
             {
                 s.focus_row = (s.focus_row + 1) % rows;
@@ -611,7 +637,7 @@ void StudioUI::update(StudioState &s, const hui::InputFrame &input, float dt,
             }
             else if (input.nav == Direction::up)
             {
-                s.subject = static_cast<SubjectMode>((static_cast<int>(s.subject) + 1) % 3);
+                s.subject = static_cast<SubjectMode>((static_cast<int>(s.subject) + 1) % kSubjectCount);
                 s.show_toast(std::string("Subject: ") + kSubjectNames[static_cast<int>(s.subject)]);
                 emit(cues, Cue::select, 1.0f, 0.0f);
             }
@@ -775,46 +801,75 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
 
         if (s.active_tab == MenuTab::studio)
         {
-            constexpr float rh = 55.0f;
-            constexpr float gap = 8.0f;
-            auto row = [&](int i) -> Rect {
+            const bool is_cuban = (s.subject == SubjectMode::cuban);
+            const float rh = is_cuban ? 52.0f : 55.0f;
+            const float gap = is_cuban ? 7.0f : 8.0f;
+            const int rows = is_cuban ? 12 : 11;
+            const int frow = std::clamp(s.focus_row, 0, rows - 1);
+            int ri = 0;
+            bool foc = false;
+            auto next_row = [&]() -> Rect {
+                foc = (frow == ri++);
                 const Rect r = {rx, ry, rw, rh};
                 ry += rh + gap;
-                (void)i;
                 return r;
             };
-            draw_stepper_row(list, fonts, row(0), "3D Subject",
-                             kSubjectNames[static_cast<int>(s.subject)], s.focus_row == 0, accent);
-            draw_button_row(list, fonts, row(1), "Custom Word",
-                            s.word.empty() ? "Type..." : s.word.c_str(), s.focus_row == 1, accent);
-            draw_stepper_row(list, fonts, row(2), "Word Preset", kWordPresets[s.word_preset],
-                             s.focus_row == 2, accent);
+            Rect rr = next_row();
+            draw_stepper_row(list, fonts, rr, "3D Subject",
+                             kSubjectNames[static_cast<int>(s.subject)], foc, accent);
+            if (is_cuban)
+            {
+                rr = next_row();
+                draw_stepper_row(list, fonts, rr, "Chain Diamonds",
+                                 kChainDiamondNames[static_cast<int>(s.chain_diamonds)], foc,
+                                 accent);
+            }
+            rr = next_row();
+            draw_button_row(list, fonts, rr, "Custom Word",
+                            s.word.empty() ? "Type..." : s.word.c_str(), foc, accent);
+            rr = next_row();
+            draw_stepper_row(list, fonts, rr, "Word Preset", kWordPresets[s.word_preset], foc,
+                             accent);
             const std::string font_lbl = s.active_font_label();
-            draw_stepper_row(list, fonts, row(3),
-                             s.custom_font_index >= 0 ? "Custom Font" : "Font Style",
-                             font_lbl.c_str(), s.focus_row == 3, accent);
+            const char *font_row_title = "Font Style";
+            if (s.custom_font_index >= 0)
+                font_row_title = s.active_font_is_system() ? "System Font" : "Custom Font";
+            rr = next_row();
+            draw_stepper_row(list, fonts, rr, font_row_title, font_lbl.c_str(), foc, accent);
+            std::size_t n_custom = 0, n_sys = 0;
+            for (const auto &cf : s.custom_fonts)
+                ++(cf.is_system ? n_sys : n_custom);
             char fbadge[32];
-            if (s.custom_fonts.empty())
-                std::snprintf(fbadge, sizeof(fbadge), "Rescan");
+            if (n_custom > 0 && n_sys > 0)
+                std::snprintf(fbadge, sizeof(fbadge), "%zu + %zu sys", n_custom, n_sys);
+            else if (n_sys > 0)
+                std::snprintf(fbadge, sizeof(fbadge), "%zu sys", n_sys);
+            else if (n_custom > 0)
+                std::snprintf(fbadge, sizeof(fbadge), "%zu loaded", n_custom);
             else
-                std::snprintf(fbadge, sizeof(fbadge), "%zu loaded", s.custom_fonts.size());
-            draw_button_row(list, fonts, row(4), "Import .TTF / .OTF", fbadge, s.focus_row == 4,
-                            accent);
-            draw_stepper_row(list, fonts, row(5), "Spin Axis",
-                             kSpinModeNames[static_cast<int>(s.spin_mode)], s.focus_row == 5, accent);
+                std::snprintf(fbadge, sizeof(fbadge), "Rescan");
+            rr = next_row();
+            draw_button_row(list, fonts, rr, "Import .TTF / .OTF", fbadge, foc, accent);
+            rr = next_row();
+            draw_stepper_row(list, fonts, rr, "Spin Axis",
+                             kSpinModeNames[static_cast<int>(s.spin_mode)], foc, accent);
             std::snprintf(buf, sizeof(buf), "%.1fx", s.spin_speed);
-            draw_slider_row(list, fonts, row(6), "Spin Speed", (s.spin_speed + 4.0f) / 8.0f, buf,
-                            s.focus_row == 6, accent, accent);
+            rr = next_row();
+            draw_slider_row(list, fonts, rr, "Spin Speed", (s.spin_speed + 4.0f) / 8.0f, buf, foc,
+                            accent, accent);
             std::snprintf(buf, sizeof(buf), "%.2f", s.extrude_depth);
-            draw_slider_row(list, fonts, row(7), "3D Depth", (s.extrude_depth - 0.15f) / 1.05f, buf,
-                            s.focus_row == 7, accent, accent);
+            rr = next_row();
+            draw_slider_row(list, fonts, rr, "3D Depth", (s.extrude_depth - 0.15f) / 1.05f, buf,
+                            foc, accent, accent);
             std::snprintf(buf, sizeof(buf), "%.2fx", s.scale);
-            draw_slider_row(list, fonts, row(8), "Scale", (s.scale - 0.40f) / 1.40f, buf,
-                            s.focus_row == 8, accent, accent);
-            draw_stepper_row(list, fonts, row(9), "Background",
-                             kBgModeNames[static_cast<int>(s.bg_mode)], s.focus_row == 9, accent);
-            draw_button_row(list, fonts, row(10), "Reset Camera Angle", "Reset", s.focus_row == 10,
+            rr = next_row();
+            draw_slider_row(list, fonts, rr, "Scale", (s.scale - 0.40f) / 1.40f, buf, foc, accent,
                             accent);
+            rr = next_row();
+            draw_stepper_row(list, fonts, rr, "Background",
+                             kBgModeNames[static_cast<int>(s.bg_mode)], foc, accent);
+            rr = next_row();
+            draw_button_row(list, fonts, rr, "Reset Camera Angle", "Reset", foc, accent);
         }
         else if (s.active_tab == MenuTab::paint)
         {
@@ -1028,16 +1083,16 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
             if (!s.last_export_error.empty())
             {
                 std::string em = s.last_export_error;
-                if (em.size() > 44) em.resize(44);
+                if (em.size() > 54) em.resize(54);
                 hui::ui::text(list, fonts.semibold, em.c_str(), info.x + 16.0f, info.y + 136.0f,
-                              14.0f, Color{1.0f, 0.48f, 0.52f, 0.96f});
+                              13.5f, Color{1.0f, 0.48f, 0.52f, 0.96f});
             }
             else if (!s.export_status_text.empty())
             {
                 std::string sm = s.export_status_text;
-                if (sm.size() > 44) sm.resize(44);
+                if (sm.size() > 54) sm.resize(54);
                 hui::ui::text(list, fonts.semibold, sm.c_str(), info.x + 16.0f, info.y + 136.0f,
-                              14.0f, accent.with_alpha(0.95f));
+                              13.5f, accent.with_alpha(0.95f));
             }
             else
             {

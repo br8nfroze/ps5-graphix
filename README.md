@@ -4,14 +4,14 @@
 
 # ✦ 𝑮𝑹𝑨𝑷𝑯𝑰𝑿 ✦
 
-**3D Y2K Studio & OBS Overlay for PS5 & Desktop**
+**3D Studio & OBS Overlay for PS5 & Desktop**
 
 <p>
   <a href="https://github.com/br8nfroze/ps5-graphix/releases"><img src="https://img.shields.io/github/v/release/br8nfroze/ps5-graphix?style=for-the-badge&color=818cf8&labelColor=09090d&label=RELEASE" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/PS5-HOMEBREW-e4e4e7?style=for-the-badge&logo=playstation5&logoColor=white&labelColor=09090d" alt="PS5 Homebrew" />
   <img src="https://img.shields.io/badge/THREE.JS-3D-a5b4fc?style=for-the-badge&logo=threedotjs&logoColor=white&labelColor=09090d" alt="Three.js" />
   <img src="https://img.shields.io/badge/OBS-OVERLAY-6366f1?style=for-the-badge&logo=obsstudio&logoColor=white&labelColor=09090d" alt="OBS Overlay" />
-  <img src="https://img.shields.io/badge/STYLE-Y2K-d4d4d8?style=for-the-badge&labelColor=09090d" alt="Y2K" />
+  <img src="https://img.shields.io/badge/OPENGL-4.6-d4d4d8?style=for-the-badge&labelColor=09090d" alt="OpenGL 4.6" />
 </p>
 
 **[✦ Landing](https://br8nfroze.github.io/ps5-graphix/)** &nbsp;·&nbsp; **[✦ Releases](https://github.com/br8nfroze/ps5-graphix/releases)** &nbsp;·&nbsp; **[✦ Issues](https://github.com/br8nfroze/ps5-graphix/issues)**
@@ -24,7 +24,7 @@
 
 | Module | Details |
 | :--- | :--- |
-| **3D Y2K Engine** | Real-time Three.js extruded typography, Cybersigilism / Y2K Wide / Neo-Tribal presets, orbital rings, and metallic finishes. |
+| **3D Engine** | Real-time extruded typography & 3D models, Wide / Cybersigilism / Neo-Tribal presets, orbital rings, and 12 metallic/automotive finishes. |
 | **Custom Fonts** | Load any local `.ttf`, `.otf`, or `.woff` font (or PS5 system fonts on console) 100% offline. |
 | **Live Remote & X/Y Sync** | WebSocket server (`localhost:3737`) syncing text, material, position, rotation, zoom, and fonts in real time. |
 | **OBS Browser Source** | Transparent Clean View (`/overlay`) for 1080p/4K stream overlays. |
