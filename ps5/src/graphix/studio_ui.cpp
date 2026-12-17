@@ -908,14 +908,17 @@ void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
                              s.color_preset >= 0 ? kColorPresets[s.color_preset].name : "Custom RGB",
                              s.focus_row == 1, accent);
 
-            // 8 circular color swatch dots
+            // Evenly spaced circular color swatch dots (12 presets)
+            const float pad_x = 18.0f;
+            const float sw_step = (rw - pad_x * 2.0f) /
+                                  static_cast<float>(std::max(kColorPresetCount - 1, 1));
             for (int i = 0; i < kColorPresetCount; ++i)
             {
-                const float sx = rx + 26.0f + static_cast<float>(i) * 60.0f;
+                const float sx = rx + pad_x + static_cast<float>(i) * sw_step;
                 const float sy = ry + 14.0f;
                 if (i == s.color_preset)
-                    list.ring(sx, sy, 15.0f, 2.2f, Color{1, 1, 1, 0.95f});
-                list.circle(sx, sy, 11.0f, Color::rgb(kColorPresets[i].hex));
+                    list.ring(sx, sy, 13.5f, 2.0f, Color{1, 1, 1, 0.95f});
+                list.circle(sx, sy, 10.0f, Color::rgb(kColorPresets[i].hex));
             }
             ry += 38.0f;
 

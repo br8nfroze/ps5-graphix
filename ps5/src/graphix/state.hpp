@@ -14,10 +14,11 @@ namespace graphix
 enum class SubjectMode : int
 {
     text = 0,
-    roadster = 1,
-    both = 2,
-    cuban = 3,
-    count = 4,
+    cuban = 1,
+    butterfly = 2,
+    heart = 3,
+    bow = 4,
+    count = 5,
 };
 constexpr int kSubjectCount = static_cast<int>(SubjectMode::count);
 
@@ -139,7 +140,7 @@ constexpr FinishDef kFinishes[kFinishCount] = {
     {"Carbon Fiber",     0.24f, 0.35f, 1.00f, 1.60f},
 };
 
-constexpr int kColorPresetCount = 8;
+constexpr int kColorPresetCount = 12;
 constexpr ColorPresetDef kColorPresets[kColorPresetCount] = {
     {"Silver",      0xf4f7ff, {0.96f, 0.97f, 1.00f}, {0.65f, 0.71f, 0.99f}, {0.22f, 0.74f, 0.97f}},
     {"Obsidian",    0x3f3f48, {0.25f, 0.25f, 0.29f}, {0.51f, 0.55f, 0.97f}, {0.96f, 0.25f, 0.37f}},
@@ -149,15 +150,19 @@ constexpr ColorPresetDef kColorPresets[kColorPresetCount] = {
     {"Acid Green",  0xadfa3d, {0.68f, 0.98f, 0.24f}, {0.52f, 0.80f, 0.09f}, {0.06f, 0.73f, 0.51f}},
     {"Ice Blue",    0x7ad9ff, {0.48f, 0.85f, 1.00f}, {0.06f, 0.65f, 0.91f}, {0.39f, 0.40f, 0.95f}},
     {"24K Gold",    0xffd152, {1.00f, 0.82f, 0.32f}, {0.96f, 0.62f, 0.04f}, {0.98f, 0.44f, 0.52f}},
+    {"Rose Gold",   0xf4a89e, {0.96f, 0.66f, 0.62f}, {1.00f, 0.72f, 0.68f}, {0.98f, 0.84f, 0.70f}},
+    {"Baby Pink",   0xffb3da, {1.00f, 0.70f, 0.85f}, {1.00f, 0.76f, 0.92f}, {0.88f, 0.78f, 1.00f}},
+    {"Hot Pink",    0xff2d95, {1.00f, 0.18f, 0.58f}, {1.00f, 0.24f, 0.72f}, {0.96f, 0.55f, 0.98f}},
+    {"Lavender",    0xc9a3ff, {0.79f, 0.64f, 1.00f}, {0.82f, 0.66f, 1.00f}, {0.62f, 0.86f, 1.00f}},
 };
 
 constexpr const char *kWordPresets[] = {
-    "GRAPHIX", "PS5", "STUDIO", "CHROME", "CYBER", "SIGIL", "VOID", "ROADSTER", "PROSPERO",
+    "GRAPHIX", "PS5", "STUDIO", "CHROME", "CYBER", "SIGIL", "VOID", "PROSPERO",
 };
 constexpr int kWordPresetCount = static_cast<int>(sizeof(kWordPresets) / sizeof(kWordPresets[0]));
 
 constexpr const char *kSubjectNames[kSubjectCount] = {
-    "3D Text", "Tesla Roadster", "Text + Car", "Cuban Chain",
+    "3D Text", "Cuban Chain", "Butterfly", "Puffy Heart", "Ribbon Bow",
 };
 constexpr const char *kChainDiamondNames[kChainDiamondCount] = {
     "Plain", "Iced", "Dancing",
@@ -245,7 +250,6 @@ struct StudioState
     int custom_font_index = -1; // -1 = built-in font_style; >= 0 = index into custom_fonts
     std::vector<CustomFontEntry> custom_fonts;
     bool text_dirty = true;
-    bool roadster_loaded = false;
 
     int finish_index = 0;
     int color_preset = 0; // -1 = custom RGB

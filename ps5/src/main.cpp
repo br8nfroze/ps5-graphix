@@ -217,7 +217,7 @@ int main()
         }
     }
 
-    // Initialize 3D PBR scene + load Blender Tesla Roadster GLB
+    // Initialize 3D PBR scene
     Scene3D scene3d;
     if (!scene3d.init(display.width(), display.height(), assets_dir))
     {
@@ -235,7 +235,6 @@ int main()
     state.default_exports_dir = roots.exports_dir;
     state.default_fonts_dir = roots.fonts_dir;
     state.reset_stars();
-    state.roadster_loaded = scene3d.roadster_ready();
     rescan_custom_fonts(state, roots, false);
     scene3d.rebuild_text(state);
     state.text_dirty = false;

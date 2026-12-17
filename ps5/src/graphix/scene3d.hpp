@@ -1,4 +1,4 @@
-// GRAPHIX - OpenGL 4.6 Core 3D PBR scene renderer + Blender GLB Roadster loader.
+// GRAPHIX - OpenGL 4.6 Core 3D PBR scene renderer.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
@@ -73,7 +73,6 @@ class Scene3D
     void release();
 
     void rebuild_text(const StudioState &state);
-    bool load_roadster_glb(const std::string &path);
 
     struct RenderOptions
     {
@@ -92,7 +91,6 @@ class Scene3D
     void render_with_options(const StudioState &state, const RenderOptions &opts);
 
     GLuint color_texture() const { return color_tex_; }
-    bool roadster_ready() const { return !roadster_parts_.empty(); }
 
   private:
     bool create_fbo(int width, int height);
@@ -142,6 +140,17 @@ class Scene3D
     GlMesh cuban_metal_mesh_;
     GlMesh cuban_inlay_mesh_;
     GlMesh cuban_ice_mesh_;
+    GlMesh bfly_body_mesh_;
+    GlMesh bfly_wing_l_mesh_;
+    GlMesh bfly_wing_r_mesh_;
+    GlMesh bfly_vein_l_mesh_;
+    GlMesh bfly_vein_r_mesh_;
+    GlMesh bfly_ice_l_mesh_;
+    GlMesh bfly_ice_r_mesh_;
+    GlMesh bfly_body_ice_mesh_;
+    GlMesh heart_mesh_;
+    GlMesh bow_mesh_;
+    GlMesh bow_ice_mesh_;
     float text_half_w_ = 2.0f;
     float text_half_h_ = 0.5f;
     float text_center_x_ = 0.0f;
@@ -150,9 +159,6 @@ class Scene3D
     GLuint dust_vao_ = 0;
     GLuint dust_vbo_ = 0;
     GLsizei dust_count_ = 0;
-
-    std::vector<ModelPart> roadster_parts_;
-    Mat4 roadster_norm_ = Mat4::identity();
 };
 
 } // namespace graphix

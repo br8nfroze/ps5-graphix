@@ -154,13 +154,17 @@ std::string build_output_path(const std::string &dir, const StudioState &state, 
     }
 
     std::string subj;
-    if (state.subject == SubjectMode::roadster)
-        subj = "ROADSTER";
-    else if (state.subject == SubjectMode::cuban)
+    if (state.subject == SubjectMode::cuban)
     {
         const std::string w = sanitize_stem(state.word);
         subj = (w == "GRAPHIX") ? "CUBAN_CHAIN" : ("CUBAN_" + w);
     }
+    else if (state.subject == SubjectMode::butterfly)
+        subj = "BUTTERFLY";
+    else if (state.subject == SubjectMode::heart)
+        subj = "HEART";
+    else if (state.subject == SubjectMode::bow)
+        subj = "RIBBON_BOW";
     else
         subj = sanitize_stem(state.word);
     std::string fin = sanitize_stem(kFinishes[state.finish_index].name);

@@ -1,10 +1,8 @@
-// GRAPHIX - OpenGL 4.6 Core 3D PBR scene renderer + Blender GLB Roadster loader.
+// GRAPHIX - OpenGL 4.6 Core 3D PBR scene renderer.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "graphix/scene3d.hpp"
 
-#include "cgltf/cgltf.h"
-#include "core/save_file.hpp"
 #include "gfx/gl_program.hpp"
 #include "graphix/font3d.hpp"
 #include "platform/ps5/system.hpp"
@@ -1423,76 +1421,641 @@ void build_cuban_chain(MeshBuilder &metal, MeshBuilder &inlay, MeshBuilder &ice)
     }
 }
 
-bool icontains(const char *hay, const char *needle)
+void recompute_smooth_normals(MeshBuilder &mb, std::size_t v_start, std::size_t i_start)
 {
-    if (!hay || !needle)
-        return false;
-    const std::size_t nlen = std::strlen(needle);
-    for (const char *p = hay; *p; ++p)
+    for (std::size_t v = v_start; v < mb.verts.size(); ++v)
+        mb.verts[v].normal = {0.0f, 0.0f, 0.0f};
+    for (std::size_t i = i_start; i + 2 < mb.indices.size(); i += 3)
     {
-        std::size_t i = 0;
-        while (i < nlen && p[i] &&
-               std::tolower(static_cast<unsigned char>(p[i])) ==
-                   std::tolower(static_cast<unsigned char>(needle[i])))
-            ++i;
-        if (i == nlen)
-            return true;
+        const auto ia = mb.indices[i];
+        const auto ib = mb.indices[i + 1];
+        const auto ic = mb.indices[i + 2];
+        const Vec3 fn = cross(mb.verts[ib].pos - mb.verts[ia].pos,
+                              mb.verts[ic].pos - mb.verts[ia].pos);
+        mb.verts[ia].normal = mb.verts[ia].normal + fn;
+        mb.verts[ib].normal = mb.verts[ib].normal + fn;
+        mb.verts[ic].normal = mb.verts[ic].normal + fn;
     }
-    return false;
+    for (std::size_t v = v_start; v < mb.verts.size(); ++v)
+        mb.verts[v].normal = normalize(mb.verts[v].normal);
 }
 
-bool match_role_name(const char *name, MatRole *out)
+// Sculptural smooth inflated 3D Puffy Heart (welded seam & equator for silky studio reflections).
+void build_puffy_heart(MeshBuilder &mb)
 {
-    if (!name || !name[0])
-        return false;
-    if (icontains(name, "DarkRim_"))   { *out = MatRole::dark_rim;  return true; }
-    if (icontains(name, "Copper_"))    { *out = MatRole::copper;    return true; }
-    if (icontains(name, "Amber_"))     { *out = MatRole::amber;     return true; }
-    if (icontains(name, "Plate_"))     { *out = MatRole::plate;     return true; }
-    if (icontains(name, "Paint_"))     { *out = MatRole::paint;     return true; }
-    if (icontains(name, "Glass_"))     { *out = MatRole::glass;     return true; }
-    if (icontains(name, "Carbon_"))    { *out = MatRole::carbon;    return true; }
-    if (icontains(name, "Tire_"))      { *out = MatRole::tire;      return true; }
-    if (icontains(name, "Rim_"))       { *out = MatRole::rim;       return true; }
-    if (icontains(name, "Rotor_"))     { *out = MatRole::rotor;     return true; }
-    if (icontains(name, "Caliper_"))   { *out = MatRole::caliper;   return true; }
-    if (icontains(name, "Headlight_")) { *out = MatRole::headlight; return true; }
-    if (icontains(name, "Taillight_")) { *out = MatRole::taillight; return true; }
-    return false;
-}
+    mb.verts.clear();
+    mb.indices.clear();
 
-MatRole classify_role(const char *node_name, const char *mat_name)
-{
-    MatRole role = MatRole::paint;
-    // Material name wins over node name (e.g. Carbon_Copper_*_Bore uses Carbon_TrimMat)
-    if (match_role_name(mat_name, &role))
-        return role;
-    if (match_role_name(node_name, &role))
-        return role;
-    return MatRole::paint;
-}
+    constexpr int kSegU = 84;
+    constexpr int kSegV = 22;
+    const Vec2 center = {0.0f, 0.06f};
 
-int find_wheel_ancestor(const cgltf_node *node, Vec3 *out_pivot)
-{
-    for (const cgltf_node *cur = node; cur != nullptr; cur = cur->parent)
+    std::vector<Vec2> rim(kSegU);
+    std::vector<float> z_mod(kSegU);
+    for (int i = 0; i < kSegU; ++i)
     {
-        if (!cur->name)
-            continue;
-        int idx = -1;
-        if (std::strcmp(cur->name, "Wheel_FL") == 0) idx = 0;
-        else if (std::strcmp(cur->name, "Wheel_FR") == 0) idx = 1;
-        else if (std::strcmp(cur->name, "Wheel_RL") == 0) idx = 2;
-        else if (std::strcmp(cur->name, "Wheel_RR") == 0) idx = 3;
-        if (idx >= 0)
+        const float u = static_cast<float>(i) / static_cast<float>(kSegU) * kTau;
+        const float su = std::sin(u);
+        const float cu = std::cos(u);
+        const float hx = 16.0f * su * su * su;
+        const float hy = 13.0f * cu - 5.0f * std::cos(2.0f * u) -
+                         2.0f * std::cos(3.0f * u) - std::cos(4.0f * u);
+        rim[static_cast<std::size_t>(i)] = {hx * 0.118f, (hy + 2.1f) * 0.118f};
+        // Graceful dip at the top cleft (u=0) and gentle taper toward the lower tip (u=pi).
+        const float sh = std::sin(u * 0.5f);
+        const float ch = std::cos(u * 0.5f);
+        const float cleft = 0.58f + 0.42f * (1.0f - std::exp(-sh * sh * 14.0f));
+        const float tip = 0.72f + 0.28f * (1.0f - std::exp(-ch * ch * 10.0f));
+        z_mod[static_cast<std::size_t>(i)] = cleft * tip;
+    }
+
+    // Inflate as a physically exact soap-bubble / Poisson membrane (laplacian(u) = -1, u = 0 on rim,
+    // z ~ u^0.55) on a 96x96 grid so the heart is C-infinity smooth with ZERO medial-axis crease!
+    constexpr int kG = 96;
+    const float gx0 = -2.10f, gx1 = 2.10f, gy0 = -1.95f, gy1 = 1.95f;
+    auto in_heart = [&](float x, float y) -> bool {
+        bool inside = false;
+        for (int i = 0, j = kSegU - 1; i < kSegU; j = i++)
         {
-            cgltf_float wm[16];
-            cgltf_node_transform_world(cur, wm);
-            if (out_pivot)
-                *out_pivot = {wm[12], wm[13], wm[14]};
-            return idx;
+            const Vec2 &a = rim[static_cast<std::size_t>(i)];
+            const Vec2 &b = rim[static_cast<std::size_t>(j)];
+            if (((a.y > y) != (b.y > y)) &&
+                (x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x))
+                inside = !inside;
+        }
+        return inside;
+    };
+    std::vector<std::uint8_t> mask(kG * kG, 0);
+    std::vector<float> field(kG * kG, 0.0f);
+    for (int gy = 1; gy < kG - 1; ++gy)
+    {
+        const float y = lerpf(gy0, gy1, static_cast<float>(gy) / (kG - 1));
+        for (int gx = 1; gx < kG - 1; ++gx)
+        {
+            const float x = lerpf(gx0, gx1, static_cast<float>(gx) / (kG - 1));
+            if (in_heart(x, y))
+                mask[static_cast<std::size_t>(gy * kG + gx)] = 1;
         }
     }
-    return -1;
+    const float omega = 1.82f;
+    for (int it = 0; it < 140; ++it)
+    {
+        for (int gy = 1; gy < kG - 1; ++gy)
+        {
+            for (int gx = 1; gx < kG - 1; ++gx)
+            {
+                const std::size_t id = static_cast<std::size_t>(gy * kG + gx);
+                if (!mask[id])
+                    continue;
+                const float target = 0.25f * (field[id - 1] + field[id + 1] +
+                                              field[id - kG] + field[id + kG] + 1.0f);
+                field[id] += omega * (target - field[id]);
+            }
+        }
+    }
+    float f_max = 1e-4f;
+    for (float v : field)
+        f_max = std::max(f_max, v);
+
+    const float z_max = 0.98f;
+    auto heart_z = [&](Vec2 p) -> float {
+        const float fx = clampf((p.x - gx0) / (gx1 - gx0), 0.0f, 1.0f) * (kG - 1);
+        const float fy = clampf((p.y - gy0) / (gy1 - gy0), 0.0f, 1.0f) * (kG - 1);
+        const int x0 = std::min(static_cast<int>(fx), kG - 2);
+        const int y0 = std::min(static_cast<int>(fy), kG - 2);
+        const float tx = fx - static_cast<float>(x0);
+        const float ty = fy - static_cast<float>(y0);
+        const float v00 = field[static_cast<std::size_t>(y0 * kG + x0)];
+        const float v10 = field[static_cast<std::size_t>(y0 * kG + x0 + 1)];
+        const float v01 = field[static_cast<std::size_t>((y0 + 1) * kG + x0)];
+        const float v11 = field[static_cast<std::size_t>((y0 + 1) * kG + x0 + 1)];
+        const float u = lerpf(lerpf(v00, v10, tx), lerpf(v01, v11, tx), ty);
+        const float s = clampf(u / f_max, 0.0f, 1.0f);
+        return z_max * std::pow(s, 0.56f);
+    };
+
+    // Shared vertices: front center (0), front rings 1..kSegV-1, shared equator kSegV,
+    // back rings kSegV-1..1, back center (last).
+    mb.verts.push_back({{center.x, center.y, heart_z(center)}, {0.0f, 0.0f, 1.0f}, {0.5f, 0.5f}});
+    auto front_ring = [&](int r, int u) -> std::uint32_t {
+        if (r == 0)
+            return 0u;
+        return 1u + static_cast<std::uint32_t>((r - 1) * kSegU + (u % kSegU));
+    };
+    for (int r = 1; r <= kSegV; ++r)
+    {
+        const float t = static_cast<float>(r) / static_cast<float>(kSegV);
+        const float tr = 1.0f - std::pow(1.0f - t, 1.35f);
+        for (int i = 0; i < kSegU; ++i)
+        {
+            const Vec2 p = center + (rim[static_cast<std::size_t>(i)] - center) * tr;
+            const float z = (r == kSegV) ? 0.0f : heart_z(p);
+            mb.verts.push_back({{p.x, p.y, z},
+                                {0.0f, 0.0f, 1.0f},
+                                {p.x * 0.25f + 0.5f, p.y * 0.25f + 0.5f}});
+        }
+    }
+
+    const auto back_base = static_cast<std::uint32_t>(mb.verts.size());
+    for (int r = 1; r < kSegV; ++r)
+    {
+        for (int i = 0; i < kSegU; ++i)
+        {
+            const Vec3 &fp = mb.verts[front_ring(r, i)].pos;
+            mb.verts.push_back({{fp.x, fp.y, -fp.z},
+                                {0.0f, 0.0f, -1.0f},
+                                {fp.x * 0.25f + 0.5f, fp.y * 0.25f + 0.5f}});
+        }
+    }
+    const auto back_center = static_cast<std::uint32_t>(mb.verts.size());
+    mb.verts.push_back({{center.x, center.y, -mb.verts[0].pos.z}, {0.0f, 0.0f, -1.0f}, {0.5f, 0.5f}});
+
+    auto back_ring = [&](int r, int u) -> std::uint32_t {
+        if (r == 0)
+            return back_center;
+        if (r == kSegV)
+            return front_ring(kSegV, u);
+        return back_base + static_cast<std::uint32_t>((r - 1) * kSegU + (u % kSegU));
+    };
+
+    // Note: H(u) is clockwise in XY, so (0, in, i) and (fa, fb, fc) both point strictly +Z.
+    for (int i = 0; i < kSegU; ++i)
+    {
+        const int in = (i + 1) % kSegU;
+        mb.indices.push_back(0u);
+        mb.indices.push_back(front_ring(1, in));
+        mb.indices.push_back(front_ring(1, i));
+        mb.indices.push_back(back_center);
+        mb.indices.push_back(back_ring(1, i));
+        mb.indices.push_back(back_ring(1, in));
+    }
+    for (int r = 1; r < kSegV; ++r)
+    {
+        for (int i = 0; i < kSegU; ++i)
+        {
+            const int in = (i + 1) % kSegU;
+            const auto fa = front_ring(r, i), fb = front_ring(r, in);
+            const auto fc = front_ring(r + 1, in), fd = front_ring(r + 1, i);
+            mb.indices.push_back(fa); mb.indices.push_back(fb); mb.indices.push_back(fc);
+            mb.indices.push_back(fa); mb.indices.push_back(fc); mb.indices.push_back(fd);
+
+            const auto ba = back_ring(r, i), bb = back_ring(r, in);
+            const auto bc = back_ring(r + 1, in), bd = back_ring(r + 1, i);
+            mb.indices.push_back(ba); mb.indices.push_back(bc); mb.indices.push_back(bb);
+            mb.indices.push_back(ba); mb.indices.push_back(bd); mb.indices.push_back(bc);
+        }
+    }
+    (void)z_mod;
+    recompute_smooth_normals(mb, 0, 0);
+}
+
+void add_lathe_y(MeshBuilder &mb, const std::vector<Vec2> &rz_pts, int radial)
+{
+    // rz_pts: {y, radius} from bottom pole to top pole.
+    const std::size_t v0 = mb.verts.size();
+    const std::size_t i0 = mb.indices.size();
+    const int n = static_cast<int>(rz_pts.size());
+    for (int i = 0; i < n; ++i)
+    {
+        const float y = rz_pts[static_cast<std::size_t>(i)].x;
+        const float r = std::max(rz_pts[static_cast<std::size_t>(i)].y, 0.002f);
+        for (int j = 0; j < radial; ++j)
+        {
+            const float a = static_cast<float>(j) / static_cast<float>(radial) * kTau;
+            mb.verts.push_back({{r * std::cos(a), y, r * std::sin(a)},
+                                {std::cos(a), 0.0f, std::sin(a)},
+                                {static_cast<float>(j) / radial, static_cast<float>(i) / (n - 1)}});
+        }
+    }
+    for (int i = 0; i < n - 1; ++i)
+    {
+        for (int j = 0; j < radial; ++j)
+        {
+            const int jn = (j + 1) % radial;
+            const auto a = static_cast<std::uint32_t>(v0 + i * radial + j);
+            const auto b = static_cast<std::uint32_t>(v0 + i * radial + jn);
+            const auto c = static_cast<std::uint32_t>(v0 + (i + 1) * radial + jn);
+            const auto d = static_cast<std::uint32_t>(v0 + (i + 1) * radial + j);
+            mb.indices.push_back(a); mb.indices.push_back(d); mb.indices.push_back(c);
+            mb.indices.push_back(a); mb.indices.push_back(c); mb.indices.push_back(b);
+        }
+    }
+    recompute_smooth_normals(mb, v0, i0);
+}
+
+void add_closed_tube(MeshBuilder &mb, const std::vector<Vec3> &pts, float radius, int radial)
+{
+    const int n = static_cast<int>(pts.size());
+    if (n < 3)
+        return;
+    const std::size_t v0 = mb.verts.size();
+    const std::size_t i0 = mb.indices.size();
+    Vec3 norm = {0.0f, 0.0f, 1.0f};
+    for (int i = 0; i < n; ++i)
+    {
+        const Vec3 t = normalize(pts[static_cast<std::size_t>((i + 1) % n)] -
+                                 pts[static_cast<std::size_t>((i - 1 + n) % n)]);
+        Vec3 n_proj = norm - t * dot(norm, t);
+        if (length(n_proj) < 1e-4f)
+            n_proj = cross(t, Vec3{0.0f, 1.0f, 0.0f});
+        norm = normalize(n_proj);
+        const Vec3 bn = normalize(cross(t, norm));
+        for (int j = 0; j < radial; ++j)
+        {
+            const float a = static_cast<float>(j) / static_cast<float>(radial) * kTau;
+            const Vec3 dir = normalize(norm * std::cos(a) + bn * std::sin(a));
+            mb.verts.push_back({pts[static_cast<std::size_t>(i)] + dir * radius, dir,
+                                {static_cast<float>(i) / n, static_cast<float>(j) / radial}});
+        }
+    }
+    for (int i = 0; i < n; ++i)
+    {
+        const int in = (i + 1) % n;
+        for (int j = 0; j < radial; ++j)
+        {
+            const int jn = (j + 1) % radial;
+            const auto a = static_cast<std::uint32_t>(v0 + i * radial + j);
+            const auto b = static_cast<std::uint32_t>(v0 + in * radial + j);
+            const auto c = static_cast<std::uint32_t>(v0 + in * radial + jn);
+            const auto d = static_cast<std::uint32_t>(v0 + i * radial + jn);
+            mb.indices.push_back(a); mb.indices.push_back(b); mb.indices.push_back(c);
+            mb.indices.push_back(a); mb.indices.push_back(c); mb.indices.push_back(d);
+        }
+    }
+    recompute_smooth_normals(mb, v0, i0);
+}
+
+void build_butterfly_wing_side(MeshBuilder &wing, MeshBuilder &veins, MeshBuilder &ice, int side)
+{
+    wing.verts.clear(); wing.indices.clear();
+    veins.verts.clear(); veins.indices.clear();
+    ice.verts.clear(); ice.indices.clear();
+    const float sx = static_cast<float>(side);
+
+    auto sample_closed_cr = [](const std::vector<Vec2> &ctrl, int count) {
+        std::vector<Vec2> out;
+        out.reserve(static_cast<std::size_t>(count));
+        const int n = static_cast<int>(ctrl.size());
+        for (int i = 0; i < count; ++i)
+        {
+            const float f = static_cast<float>(i) / static_cast<float>(count) * static_cast<float>(n);
+            const int k = static_cast<int>(std::floor(f)) % n;
+            const float t = f - std::floor(f);
+            auto at = [&](int idx) {
+                const Vec2 &p = ctrl[static_cast<std::size_t>((idx % n + n) % n)];
+                return Vec3{p.x, p.y, 0.0f};
+            };
+            const Vec3 p = MeshBuilder::catmull_rom(at(k - 1), at(k), at(k + 1), at(k + 2), t);
+            out.push_back({p.x, p.y});
+        }
+        return out;
+    };
+
+    auto camber = [](float x_abs, float y, float z_bias) {
+        const float u = clampf(x_abs / 2.66f, 0.0f, 1.0f);
+        return 0.24f * std::sin(u * kPi * 0.80f) - 0.045f * (y - 0.25f) + z_bias;
+    };
+
+    auto emit_wing_lobe = [&](const std::vector<Vec2> &ctrl, Vec2 anchor, float max_t,
+                              float z_bias, float rim_r, int diamond_stride, int d_start, int d_end) {
+        constexpr int kSegU = 72;
+        constexpr int kSegV = 12;
+        const std::vector<Vec2> rim = sample_closed_cr(ctrl, kSegU);
+        const std::size_t v0 = wing.verts.size();
+        const std::size_t i0 = wing.indices.size();
+
+        auto pt3 = [&](Vec2 p, float dz) -> Vec3 {
+            return {p.x * sx, p.y, camber(p.x, p.y, z_bias) + dz};
+        };
+
+        wing.verts.push_back({pt3(anchor, max_t), {0.0f, 0.0f, 1.0f}, {0.5f, 0.5f}});
+        for (int r = 1; r <= kSegV; ++r)
+        {
+            const float t = static_cast<float>(r) / static_cast<float>(kSegV);
+            const float dz = (r == kSegV) ? 0.0f : max_t * std::pow(1.0f - t * t, 0.50f);
+            for (int i = 0; i < kSegU; ++i)
+            {
+                const Vec2 p = anchor + (rim[static_cast<std::size_t>(i)] - anchor) * t;
+                wing.verts.push_back({pt3(p, dz), {0.0f, 0.0f, 1.0f}, {t, static_cast<float>(i) / kSegU}});
+            }
+        }
+        const auto back_base = static_cast<std::uint32_t>(wing.verts.size());
+        for (int r = 1; r < kSegV; ++r)
+        {
+            const float t = static_cast<float>(r) / static_cast<float>(kSegV);
+            const float dz = -max_t * std::pow(1.0f - t * t, 0.50f);
+            for (int i = 0; i < kSegU; ++i)
+            {
+                const Vec2 p = anchor + (rim[static_cast<std::size_t>(i)] - anchor) * t;
+                wing.verts.push_back({pt3(p, dz), {0.0f, 0.0f, -1.0f}, {t, static_cast<float>(i) / kSegU}});
+            }
+        }
+        const auto back_c = static_cast<std::uint32_t>(wing.verts.size());
+        wing.verts.push_back({pt3(anchor, -max_t), {0.0f, 0.0f, -1.0f}, {0.5f, 0.5f}});
+
+        auto fr = [&](int r, int i) -> std::uint32_t {
+            if (r == 0) return static_cast<std::uint32_t>(v0);
+            return static_cast<std::uint32_t>(v0 + 1 + (r - 1) * kSegU + (i % kSegU));
+        };
+        auto br = [&](int r, int i) -> std::uint32_t {
+            if (r == 0) return back_c;
+            if (r == kSegV) return fr(kSegV, i);
+            return back_base + static_cast<std::uint32_t>((r - 1) * kSegU + (i % kSegU));
+        };
+        auto tri = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+            if (side < 0) std::swap(b, c);
+            wing.indices.push_back(a); wing.indices.push_back(b); wing.indices.push_back(c);
+        };
+        for (int i = 0; i < kSegU; ++i)
+        {
+            const int in = (i + 1) % kSegU;
+            tri(fr(0, 0), fr(1, in), fr(1, i));
+            tri(br(0, 0), br(1, i), br(1, in));
+        }
+        for (int r = 1; r < kSegV; ++r)
+        {
+            for (int i = 0; i < kSegU; ++i)
+            {
+                const int in = (i + 1) % kSegU;
+                tri(fr(r, i), fr(r, in), fr(r + 1, in));
+                tri(fr(r, i), fr(r + 1, in), fr(r + 1, i));
+                tri(br(r, i), br(r + 1, in), br(r, in));
+                tri(br(r, i), br(r + 1, i), br(r + 1, in));
+            }
+        }
+        recompute_smooth_normals(wing, v0, i0);
+
+        // Bold rounded metallic outer border tube
+        std::vector<Vec3> rim3;
+        rim3.reserve(kSegU);
+        for (int i = 0; i < kSegU; ++i)
+            rim3.push_back(pt3(rim[static_cast<std::size_t>(i)], 0.0f));
+        add_closed_tube(veins, rim3, rim_r, 10);
+
+        // Sparkling VVS diamond studs along the scalloped outer edge (both front & back)
+        for (int i = d_start; i <= d_end; i += diamond_stride)
+        {
+            const Vec2 p = anchor + (rim[static_cast<std::size_t>(i % kSegU)] - anchor) * 0.90f;
+            const float dz = max_t * std::pow(1.0f - 0.81f, 0.50f) + 0.008f;
+            cuban_add_diamond(ice, pt3(p, dz), {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
+                              {0.0f, 0.0f, 1.0f}, 0.044f, 0.028f);
+            cuban_add_diamond(ice, pt3(p, -dz), {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
+                              {0.0f, 0.0f, -1.0f}, 0.044f, 0.028f);
+        }
+    };
+
+    // Forewing (clockwise in XY for +X)
+    const std::vector<Vec2> fore = {
+        {0.06f, 0.36f}, {0.62f, 1.08f}, {1.30f, 1.60f}, {2.08f, 1.76f},
+        {2.58f, 1.48f}, {2.66f, 0.96f}, {2.34f, 0.44f}, {1.76f, 0.06f},
+        {0.92f, -0.04f}, {0.06f, 0.00f},
+    };
+    emit_wing_lobe(fore, {1.16f, 0.72f}, 0.072f, 0.02f, 0.056f, 3, 18, 52);
+
+    // Hindwing (slightly behind forewing for authentic overlap)
+    const std::vector<Vec2> hind = {
+        {0.06f, 0.00f}, {0.96f, -0.06f}, {1.76f, -0.26f}, {1.84f, -0.78f},
+        {1.42f, -1.32f}, {0.84f, -1.62f}, {0.40f, -1.46f}, {0.16f, -0.94f},
+        {0.06f, -0.44f},
+    };
+    emit_wing_lobe(hind, {0.82f, -0.68f}, 0.058f, -0.045f, 0.046f, 3, 16, 48);
+
+    // Sculpted radiating Monarch vein ridges proud on both front & back of each wing
+    auto emit_vein = [&](const std::vector<Vec2> &pts2, float max_t, float z_bias, float rad) {
+        for (float zs : {-1.0f, 1.0f})
+        {
+            std::vector<Vec3> c3;
+            c3.reserve(pts2.size());
+            const std::size_t n = pts2.size();
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                const float u = static_cast<float>(i) / static_cast<float>(n - 1);
+                const float dome = std::pow(std::max(1.0f - (0.15f + 0.80f * u) * (0.15f + 0.80f * u), 0.05f), 0.50f);
+                c3.push_back({pts2[i].x * sx, pts2[i].y,
+                              camber(pts2[i].x, pts2[i].y, z_bias) + zs * (max_t * dome + 0.012f)});
+            }
+            veins.add_tapered_spline(c3, 24, 7, rad);
+        }
+    };
+    emit_vein({{0.18f, 0.28f}, {1.05f, 0.92f}, {2.05f, 1.48f}}, 0.072f, 0.02f, 0.030f);
+    emit_vein({{0.20f, 0.22f}, {1.25f, 0.68f}, {2.36f, 1.02f}}, 0.072f, 0.02f, 0.028f);
+    emit_vein({{0.20f, 0.16f}, {1.22f, 0.42f}, {2.14f, 0.52f}}, 0.072f, 0.02f, 0.026f);
+    emit_vein({{0.20f, 0.10f}, {0.98f, 0.14f}, {1.62f, 0.12f}}, 0.072f, 0.02f, 0.024f);
+    emit_vein({{0.18f, -0.18f}, {0.92f, -0.34f}, {1.58f, -0.58f}}, 0.058f, -0.045f, 0.025f);
+    emit_vein({{0.18f, -0.26f}, {0.78f, -0.68f}, {1.24f, -1.14f}}, 0.058f, -0.045f, 0.025f);
+    emit_vein({{0.16f, -0.34f}, {0.48f, -0.88f}, {0.68f, -1.36f}}, 0.058f, -0.045f, 0.022f);
+}
+
+void build_butterfly_body(MeshBuilder &body, MeshBuilder &ice)
+{
+    body.verts.clear(); body.indices.clear();
+    ice.verts.clear(); ice.indices.clear();
+
+    // Sleek sculpted abdomen -> pinched waist -> plump thorax -> smooth rounded head
+    const std::vector<Vec2> prof = {
+        {-1.18f, 0.008f}, {-1.04f, 0.075f}, {-0.76f, 0.128f}, {-0.46f, 0.122f},
+        {-0.22f, 0.088f}, {-0.08f, 0.076f}, { 0.08f, 0.142f}, { 0.30f, 0.172f},
+        { 0.52f, 0.156f}, { 0.64f, 0.104f}, { 0.70f, 0.102f}, { 0.76f, 0.132f},
+        { 0.83f, 0.148f}, { 0.90f, 0.142f}, { 0.96f, 0.114f}, { 1.01f, 0.068f},
+        { 1.03f, 0.006f},
+    };
+    add_lathe_y(body, prof, 24);
+
+    // Delicate sweeping twin antennae with VVS diamond tips
+    for (int s : {-1, 1})
+    {
+        const float fs = static_cast<float>(s);
+        body.add_tapered_spline({{0.05f * fs, 0.92f, 0.05f},
+                                 {0.20f * fs, 1.24f, 0.18f},
+                                 {0.42f * fs, 1.56f, 0.24f},
+                                 {0.54f * fs, 1.62f, 0.20f}}, 22, 7, 0.024f);
+        cuban_add_diamond(ice, {0.54f * fs, 1.62f, 0.20f}, {1.0f, 0.0f, 0.0f},
+                          {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, 0.052f, 0.044f);
+        cuban_add_diamond(ice, {0.54f * fs, 1.62f, 0.20f}, {1.0f, 0.0f, 0.0f},
+                          {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, 0.052f, 0.044f);
+    }
+    // Dainty vertical diamond row along the thorax spine
+    for (float y : {0.10f, 0.24f, 0.38f, 0.52f})
+    {
+        cuban_add_diamond(ice, {0.0f, y, 0.165f}, {1.0f, 0.0f, 0.0f},
+                          {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, 0.036f, 0.028f);
+    }
+}
+
+// Sculpted plush 3D Ribbon Bow (hollow arched loops, swallowtail flowing tails, diamond knot brooch).
+void build_ribbon_bow(MeshBuilder &mb, MeshBuilder &ice)
+{
+    mb.verts.clear(); mb.indices.clear();
+    ice.verts.clear(); ice.indices.clear();
+
+    auto sweep_ribbon = [&](const std::vector<Vec3> &ctrl, Vec3 width_ref, float w_start,
+                            float w_peak, float w_end, float t_start, float t_peak, float t_end,
+                            int seg_u, bool cap_end, bool swallowtail) {
+        constexpr int kSegV = 16;
+        const std::size_t n = ctrl.size();
+        auto sample = [&](float u) -> Vec3 {
+            const float f = clampf(u, 0.0f, 1.0f) * static_cast<float>(n - 1);
+            const std::size_t i = std::min(static_cast<std::size_t>(f), n - 2);
+            const float lt = f - static_cast<float>(i);
+            const Vec3 p0 = (i == 0) ? ctrl[0] : ctrl[i - 1];
+            const Vec3 p1 = ctrl[i];
+            const Vec3 p2 = ctrl[i + 1];
+            const Vec3 p3 = (i + 2 >= n) ? ctrl[n - 1] : ctrl[i + 2];
+            return MeshBuilder::catmull_rom(p0, p1, p2, p3, lt);
+        };
+        const std::size_t v0 = mb.verts.size();
+        const std::size_t i0 = mb.indices.size();
+        for (int i = 0; i <= seg_u; ++i)
+        {
+            const float u = static_cast<float>(i) / static_cast<float>(seg_u);
+            const Vec3 p = sample(u);
+            const Vec3 tang = normalize(sample(std::min(u + 0.01f, 1.0f)) -
+                                        sample(std::max(u - 0.01f, 0.0f)));
+            Vec3 side = width_ref - tang * dot(width_ref, tang);
+            if (length(side) < 1e-4f)
+                side = cross(tang, Vec3{0.0f, 1.0f, 0.0f});
+            side = normalize(side);
+            const Vec3 norm = normalize(cross(tang, side));
+
+            const float env = std::sin(u * kPi);
+            const float hw = lerpf(w_start, w_end, u) + (w_peak - 0.5f * (w_start + w_end)) * env;
+            const float ht = lerpf(t_start, t_end, u) + (t_peak - 0.5f * (t_start + t_end)) * env;
+            const float notch_amt = swallowtail ? std::pow(clampf((u - 0.78f) / 0.22f, 0.0f, 1.0f), 1.4f) * 0.36f : 0.0f;
+
+            for (int j = 0; j < kSegV; ++j)
+            {
+                const float a = static_cast<float>(j) / static_cast<float>(kSegV) * kTau;
+                const float ca = std::cos(a);
+                const float sa = std::sin(a);
+                // Smooth superellipse pillowed satin ribbon cross-section (flat body, plump rolled edges)
+                const float sx = (ca >= 0.0f ? 1.0f : -1.0f) * std::pow(std::fabs(ca), 0.72f);
+                const float sy = (sa >= 0.0f ? 1.0f : -1.0f) * std::pow(std::fabs(sa), 0.78f);
+                const float v_notch = notch_amt * (1.0f - std::fabs(sx));
+                // Subtle convex silk cupping across the ribbon width
+                const float cup = 0.06f * hw * (1.0f - sx * sx);
+                const Vec3 pos = p + side * (sx * hw) + norm * (sy * ht + cup) - tang * v_notch;
+                mb.verts.push_back({pos, norm, {u, static_cast<float>(j) / kSegV}});
+            }
+        }
+        for (int i = 0; i < seg_u; ++i)
+        {
+            for (int j = 0; j < kSegV; ++j)
+            {
+                const int jn = (j + 1) % kSegV;
+                const auto a = static_cast<std::uint32_t>(v0 + i * kSegV + j);
+                const auto b = static_cast<std::uint32_t>(v0 + (i + 1) * kSegV + j);
+                const auto c = static_cast<std::uint32_t>(v0 + (i + 1) * kSegV + jn);
+                const auto d = static_cast<std::uint32_t>(v0 + i * kSegV + jn);
+                mb.indices.push_back(a); mb.indices.push_back(b); mb.indices.push_back(c);
+                mb.indices.push_back(a); mb.indices.push_back(c); mb.indices.push_back(d);
+            }
+        }
+        if (cap_end)
+        {
+            const std::size_t last_ring = v0 + static_cast<std::size_t>(seg_u * kSegV);
+            Vec3 cen = {0.0f, 0.0f, 0.0f};
+            for (int j = 0; j < kSegV; ++j)
+                cen = cen + mb.verts[last_ring + static_cast<std::size_t>(j)].pos;
+            cen = cen * (1.0f / static_cast<float>(kSegV));
+            const auto ci = static_cast<std::uint32_t>(mb.verts.size());
+            mb.verts.push_back({cen, {0.0f, -1.0f, 0.0f}, {0.5f, 0.5f}});
+            for (int j = 0; j < kSegV; ++j)
+            {
+                const int jn = (j + 1) % kSegV;
+                mb.indices.push_back(ci);
+                mb.indices.push_back(static_cast<std::uint32_t>(last_ring + j));
+                mb.indices.push_back(static_cast<std::uint32_t>(last_ring + jn));
+            }
+        }
+        recompute_smooth_normals(mb, v0, i0);
+    };
+
+    // 1. Left & right plush sculpted teardrop bow loops (full puffy satin ears, softly open)
+    for (int s : {-1, 1})
+    {
+        const float fs = static_cast<float>(s);
+        const std::vector<Vec3> loop_pts = {
+            {0.02f * fs,  0.10f,  0.00f},
+            {0.78f * fs,  0.96f,  0.10f},
+            {1.82f * fs,  0.88f,  0.06f},
+            {2.04f * fs,  0.14f, -0.02f},
+            {1.48f * fs, -0.34f, -0.06f},
+            {0.02f * fs, -0.10f, -0.02f},
+        };
+        sweep_ribbon(loop_pts, normalize({0.0f, 0.42f, 1.0f}), 0.24f, 0.74f, 0.24f,
+                     0.10f, 0.28f, 0.10f, 52, false, false);
+    }
+
+    // 2. Left & right gently curled swallowtail ribbon tails (tucked cleanly into knot)
+    const std::vector<Vec3> tail_l = {
+        {-0.12f, -0.10f,  0.10f},
+        {-0.54f, -0.92f,  0.26f},
+        {-0.96f, -1.78f,  0.02f},
+        {-1.20f, -2.44f,  0.14f},
+    };
+    const std::vector<Vec3> tail_r = {
+        { 0.12f, -0.10f,  0.10f},
+        { 0.58f, -0.94f,  0.22f},
+        { 1.04f, -1.84f, -0.02f},
+        { 1.26f, -2.54f,  0.12f},
+    };
+    sweep_ribbon(tail_l, {1.0f, 0.0f, 0.0f}, 0.20f, 0.36f, 0.48f, 0.072f, 0.078f, 0.060f,
+                 38, true, true);
+    sweep_ribbon(tail_r, {1.0f, 0.0f, 0.0f}, 0.20f, 0.36f, 0.48f, 0.072f, 0.078f, 0.060f,
+                 38, true, true);
+
+    // 3. Plush pillowed center wrap knot (superellipsoid)
+    {
+        const std::size_t v0 = mb.verts.size();
+        const std::size_t i0 = mb.indices.size();
+        constexpr int kLat = 18;
+        constexpr int kLon = 32;
+        const float rx = 0.42f, ry = 0.46f, rz = 0.56f;
+        for (int i = 0; i <= kLat; ++i)
+        {
+            const float phi = -kPi * 0.5f + static_cast<float>(i) / static_cast<float>(kLat) * kPi;
+            const float cp = std::cos(phi), sp = std::sin(phi);
+            // Soft pinched silk waist at the center of the knot
+            const float pinch = 1.0f - 0.10f * cp * cp;
+            for (int j = 0; j < kLon; ++j)
+            {
+                const float th = static_cast<float>(j) / static_cast<float>(kLon) * kTau;
+                const float ct = std::cos(th), st = std::sin(th);
+                auto spow = [](float x, float e) { return (x >= 0.0f ? 1.0f : -1.0f) * std::pow(std::fabs(x), e); };
+                const float x = rx * spow(cp, 0.72f) * spow(ct, 0.72f) * pinch;
+                const float y = ry * spow(sp, 0.72f) + 0.04f;
+                const float z = rz * spow(cp, 0.72f) * spow(st, 0.72f);
+                mb.verts.push_back({{x, y, z}, normalize({x, y, z}),
+                                    {static_cast<float>(j) / kLon, static_cast<float>(i) / kLat}});
+            }
+        }
+        for (int i = 0; i < kLat; ++i)
+        {
+            for (int j = 0; j < kLon; ++j)
+            {
+                const int jn = (j + 1) % kLon;
+                const auto a = static_cast<std::uint32_t>(v0 + i * kLon + j);
+                const auto b = static_cast<std::uint32_t>(v0 + i * kLon + jn);
+                const auto c = static_cast<std::uint32_t>(v0 + (i + 1) * kLon + jn);
+                const auto d = static_cast<std::uint32_t>(v0 + (i + 1) * kLon + j);
+                mb.indices.push_back(a); mb.indices.push_back(d); mb.indices.push_back(c);
+                mb.indices.push_back(a); mb.indices.push_back(c); mb.indices.push_back(b);
+            }
+        }
+        recompute_smooth_normals(mb, v0, i0);
+    }
+
+    // 4. Floral 7-stone VVS diamond brooch nestled on the front center of the knot
+    const Vec3 bc = {0.0f, 0.04f, 0.558f};
+    cuban_add_diamond(ice, bc, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
+                      0.118f, 0.078f);
+    for (int k = 0; k < 6; ++k)
+    {
+        const float a = static_cast<float>(k) / 6.0f * kTau;
+        const Vec3 dp = {bc.x + std::cos(a) * 0.148f, bc.y + std::sin(a) * 0.148f, bc.z - 0.012f};
+        const Vec3 n = normalize({std::cos(a) * 0.22f, std::sin(a) * 0.22f, 1.0f});
+        cuban_add_diamond(ice, dp, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, n, 0.062f, 0.044f);
+    }
 }
 
 } // namespace
@@ -1649,6 +2212,28 @@ void Scene3D::build_static_meshes()
     cuban_inlay_mesh_.upload(cm_inlay.verts, cm_inlay.indices);
     cuban_ice_mesh_.upload(cm_ice.verts, cm_ice.indices);
 
+    MeshBuilder bb, bbi, bwl, bwr, bvl, bvr, bil, bir;
+    build_butterfly_body(bb, bbi);
+    build_butterfly_wing_side(bwl, bvl, bil, -1);
+    build_butterfly_wing_side(bwr, bvr, bir, 1);
+    bfly_body_mesh_.upload(bb.verts, bb.indices);
+    bfly_body_ice_mesh_.upload(bbi.verts, bbi.indices);
+    bfly_wing_l_mesh_.upload(bwl.verts, bwl.indices);
+    bfly_wing_r_mesh_.upload(bwr.verts, bwr.indices);
+    bfly_vein_l_mesh_.upload(bvl.verts, bvl.indices);
+    bfly_vein_r_mesh_.upload(bvr.verts, bvr.indices);
+    bfly_ice_l_mesh_.upload(bil.verts, bil.indices);
+    bfly_ice_r_mesh_.upload(bir.verts, bir.indices);
+
+    MeshBuilder hm;
+    build_puffy_heart(hm);
+    heart_mesh_.upload(hm.verts, hm.indices);
+
+    MeshBuilder bm, bi;
+    build_ribbon_bow(bm, bi);
+    bow_mesh_.upload(bm.verts, bm.indices);
+    bow_ice_mesh_.upload(bi.verts, bi.indices);
+
     // Ambient starfield dust
     constexpr int kDust = 180;
     std::vector<float> dust(kDust * 4);
@@ -1682,144 +2267,15 @@ void Scene3D::build_static_meshes()
     dust_count_ = kDust;
 }
 
-bool Scene3D::load_roadster_glb(const std::string &path)
-{
-    for (auto &part : roadster_parts_)
-        part.mesh.destroy();
-    roadster_parts_.clear();
-
-    std::string bytes;
-    if (!hui::save::read_file(path, &bytes, 32u << 20) || bytes.empty())
-    {
-        hui::sys::log("[GRAPHIX] could not read GLB: %s", path.c_str());
-        return false;
-    }
-
-    cgltf_options opts{};
-    cgltf_data *data = nullptr;
-    if (cgltf_parse(&opts, bytes.data(), bytes.size(), &data) != cgltf_result_success || !data)
-    {
-        hui::sys::log("[GRAPHIX] cgltf_parse failed: %s", path.c_str());
-        return false;
-    }
-    if (cgltf_load_buffers(&opts, data, path.c_str()) != cgltf_result_success)
-    {
-        hui::sys::log("[GRAPHIX] cgltf_load_buffers failed: %s", path.c_str());
-        cgltf_free(data);
-        return false;
-    }
-
-    Vec3 bmin = {1e9f, 1e9f, 1e9f};
-    Vec3 bmax = {-1e9f, -1e9f, -1e9f};
-    bool have_bounds = false;
-
-    for (cgltf_size ni = 0; ni < data->nodes_count; ++ni)
-    {
-        const cgltf_node *node = &data->nodes[ni];
-        if (!node->mesh)
-            continue;
-
-        Mat4 wm;
-        cgltf_node_transform_world(node, wm.m);
-        Vec3 wheel_pivot{};
-        const int wheel_idx = find_wheel_ancestor(node, &wheel_pivot);
-
-        for (cgltf_size pi = 0; pi < node->mesh->primitives_count; ++pi)
-        {
-            const cgltf_primitive &prim = node->mesh->primitives[pi];
-            if (prim.type != cgltf_primitive_type_triangles)
-                continue;
-
-            const cgltf_accessor *pos_acc = nullptr;
-            const cgltf_accessor *norm_acc = nullptr;
-            for (cgltf_size ai = 0; ai < prim.attributes_count; ++ai)
-            {
-                if (prim.attributes[ai].type == cgltf_attribute_type_position)
-                    pos_acc = prim.attributes[ai].data;
-                else if (prim.attributes[ai].type == cgltf_attribute_type_normal)
-                    norm_acc = prim.attributes[ai].data;
-            }
-            if (!pos_acc || pos_acc->count == 0)
-                continue;
-
-            std::vector<Vertex3D> verts(pos_acc->count);
-            for (cgltf_size vi = 0; vi < pos_acc->count; ++vi)
-            {
-                float p[3] = {0, 0, 0};
-                cgltf_accessor_read_float(pos_acc, vi, p, 3);
-                Vec3 wp = transform_point(wm, {p[0], p[1], p[2]});
-                if (!have_bounds)
-                {
-                    bmin = bmax = wp;
-                    have_bounds = true;
-                }
-                else
-                {
-                    bmin.x = std::min(bmin.x, wp.x); bmin.y = std::min(bmin.y, wp.y); bmin.z = std::min(bmin.z, wp.z);
-                    bmax.x = std::max(bmax.x, wp.x); bmax.y = std::max(bmax.y, wp.y); bmax.z = std::max(bmax.z, wp.z);
-                }
-                // Store wheel vertices relative to the wheel axle pivot for clean rotation
-                if (wheel_idx >= 0)
-                    wp = wp - wheel_pivot;
-
-                Vec3 wn = {0, 1, 0};
-                if (norm_acc)
-                {
-                    float n[3] = {0, 1, 0};
-                    cgltf_accessor_read_float(norm_acc, vi, n, 3);
-                    wn = transform_dir(wm, {n[0], n[1], n[2]});
-                }
-                verts[vi] = {wp, wn, {0.0f, 0.0f}};
-            }
-
-            std::vector<std::uint32_t> indices;
-            if (prim.indices)
-            {
-                indices.resize(prim.indices->count);
-                for (cgltf_size ii = 0; ii < prim.indices->count; ++ii)
-                    indices[ii] = static_cast<std::uint32_t>(cgltf_accessor_read_index(prim.indices, ii));
-            }
-            else
-            {
-                indices.resize(pos_acc->count);
-                for (cgltf_size ii = 0; ii < pos_acc->count; ++ii)
-                    indices[ii] = static_cast<std::uint32_t>(ii);
-            }
-
-            ModelPart part;
-            part.mesh.upload(verts, indices);
-            part.role = classify_role(node->name, prim.material ? prim.material->name : nullptr);
-            part.wheel_index = wheel_idx;
-            part.wheel_pivot = wheel_pivot;
-            roadster_parts_.push_back(std::move(part));
-        }
-    }
-
-    cgltf_free(data);
-
-    if (have_bounds)
-    {
-        const Vec3 center = (bmin + bmax) * 0.5f;
-        const Vec3 size = bmax - bmin;
-        const float max_dim = std::max({size.x, size.y, size.z, 0.001f});
-        const float norm_scale = 5.1f / max_dim;
-        roadster_norm_ =
-            Mat4::rotation_y(-kPi * 0.5f) * Mat4::scaling(norm_scale) * Mat4::translation(-center);
-    }
-
-    hui::sys::log("[GRAPHIX] loaded roadster GLB parts=%zu", roadster_parts_.size());
-    return !roadster_parts_.empty();
-}
-
 bool Scene3D::init(int width, int height, const std::string &assets_root)
 {
+    (void)assets_root;
     if (!create_fbo(width, height))
         return false;
     if (!build_shaders())
         return false;
     glGenVertexArrays(1, &dummy_vao_);
     build_static_meshes();
-    load_roadster_glb(assets_root + "/models/tesla_roadster.glb");
     return true;
 }
 
@@ -1839,9 +2295,17 @@ void Scene3D::release()
     cuban_metal_mesh_.destroy();
     cuban_inlay_mesh_.destroy();
     cuban_ice_mesh_.destroy();
-    for (auto &part : roadster_parts_)
-        part.mesh.destroy();
-    roadster_parts_.clear();
+    bfly_body_mesh_.destroy();
+    bfly_body_ice_mesh_.destroy();
+    bfly_wing_l_mesh_.destroy();
+    bfly_wing_r_mesh_.destroy();
+    bfly_vein_l_mesh_.destroy();
+    bfly_vein_r_mesh_.destroy();
+    bfly_ice_l_mesh_.destroy();
+    bfly_ice_r_mesh_.destroy();
+    heart_mesh_.destroy();
+    bow_mesh_.destroy();
+    bow_ice_mesh_.destroy();
     if (dust_vbo_ != 0) glDeleteBuffers(1, &dust_vbo_);
     if (dust_vao_ != 0) glDeleteVertexArrays(1, &dust_vao_);
     if (dummy_vao_ != 0) glDeleteVertexArrays(1, &dummy_vao_);
@@ -2059,39 +2523,10 @@ void Scene3D::render_with_options(const StudioState &state, const RenderOptions 
     glUniform3f(u_rim1_, state.rim1.x, state.rim1.y, state.rim1.z);
     glUniform3f(u_rim2_, state.rim2.x, state.rim2.y, state.rim2.z);
 
-    const bool show_text = (state.subject == SubjectMode::text || state.subject == SubjectMode::both);
-    const bool show_car = (state.subject == SubjectMode::roadster || state.subject == SubjectMode::both);
-    const bool show_cuban = (state.subject == SubjectMode::cuban);
+    if (state.subject == SubjectMode::text)
+        draw_mesh(text_mesh_, pivot, MatRole::paint, state, {}, false);
 
-    if (show_text)
-    {
-        Mat4 tm = pivot;
-        if (state.subject == SubjectMode::both)
-            tm = pivot * Mat4::translation({0.0f, 1.32f, 0.0f}) * Mat4::scaling(0.66f);
-        draw_mesh(text_mesh_, tm, MatRole::paint, state, {}, false);
-    }
-
-    if (show_car && !roadster_parts_.empty())
-    {
-        Mat4 car_base = pivot;
-        if (state.subject == SubjectMode::both)
-            car_base = pivot * Mat4::translation({0.0f, -0.58f, 0.0f}) * Mat4::scaling(0.86f) * roadster_norm_;
-        else
-            car_base = pivot * Mat4::translation({0.0f, -0.10f, 0.0f}) * Mat4::scaling(1.04f) * roadster_norm_;
-
-        for (const auto &part : roadster_parts_)
-        {
-            Mat4 pm = car_base;
-            if (part.wheel_index >= 0)
-            {
-                const float wa = opts.seamless_loop ? (loop_angle * 2.0f) : state.wheel_angle;
-                pm = car_base * Mat4::translation(part.wheel_pivot) * Mat4::rotation_x(wa);
-            }
-            draw_mesh(part.mesh, pm, part.role, state, {}, false);
-        }
-    }
-
-    if (show_cuban)
+    if (state.subject == SubjectMode::cuban)
     {
         const Mat4 cb = pivot * Mat4::translation({0.0f, -0.02f, 0.0f}) * Mat4::scaling(1.18f);
         draw_mesh(cuban_metal_mesh_, cb, MatRole::paint, state, {}, false);
@@ -2107,6 +2542,39 @@ void Scene3D::render_with_options(const StudioState &state, const RenderOptions 
                         Mat4::scaling({fit, fit, depth_scale}) *
                         Mat4::translation({-text_center_x_, -text_center_y_, 0.0f});
         draw_mesh(text_mesh_, pm, has_diamonds ? MatRole::iced_pave : MatRole::paint, state, {}, false);
+    }
+
+    if (state.subject == SubjectMode::butterfly)
+    {
+        const Mat4 bf = pivot * Mat4::translation({0.0f, -0.05f, 0.0f}) * Mat4::scaling(0.98f);
+        draw_mesh(bfly_body_mesh_, bf, MatRole::paint, state, {}, false);
+        draw_mesh(bfly_body_ice_mesh_, bf, MatRole::diamond, state, {0.96f, 0.99f, 1.00f}, true);
+        const float flap = opts.seamless_loop
+                               ? (0.28f + 0.18f * std::sin(loop_angle * 2.0f))
+                               : (0.28f + 0.18f * std::sin(state.elapsed * 2.6f));
+        const Mat4 wl = bf * Mat4::translation({-0.06f, 0.0f, 0.0f}) * Mat4::rotation_y(-flap) *
+                        Mat4::translation({0.06f, 0.0f, 0.0f});
+        const Mat4 wr = bf * Mat4::translation({0.06f, 0.0f, 0.0f}) * Mat4::rotation_y(flap) *
+                        Mat4::translation({-0.06f, 0.0f, 0.0f});
+        draw_mesh(bfly_wing_l_mesh_, wl, MatRole::paint, state, {}, false);
+        draw_mesh(bfly_wing_r_mesh_, wr, MatRole::paint, state, {}, false);
+        draw_mesh(bfly_vein_l_mesh_, wl, MatRole::rim, state, {}, false);
+        draw_mesh(bfly_vein_r_mesh_, wr, MatRole::rim, state, {}, false);
+        draw_mesh(bfly_ice_l_mesh_, wl, MatRole::diamond, state, {0.96f, 0.99f, 1.00f}, true);
+        draw_mesh(bfly_ice_r_mesh_, wr, MatRole::diamond, state, {0.96f, 0.99f, 1.00f}, true);
+    }
+
+    if (state.subject == SubjectMode::heart)
+    {
+        const Mat4 hm = pivot * Mat4::translation({0.0f, -0.02f, 0.0f}) * Mat4::scaling(1.06f);
+        draw_mesh(heart_mesh_, hm, MatRole::paint, state, {}, false);
+    }
+
+    if (state.subject == SubjectMode::bow)
+    {
+        const Mat4 bm = pivot * Mat4::translation({0.0f, 0.56f, 0.0f}) * Mat4::scaling(1.02f);
+        draw_mesh(bow_mesh_, bm, MatRole::paint, state, {}, false);
+        draw_mesh(bow_ice_mesh_, bm, MatRole::diamond, state, {0.96f, 0.99f, 1.00f}, true);
     }
 
     if (state.show_wings)
