@@ -1,0 +1,37 @@
+{
+  "ageLevel": {
+    "default": 0
+  },
+  "applicationCategoryType": 0,
+  "applicationDrmType": "free",
+  "attribute": 1644167168,
+  "attribute2": 0,
+  "attribute3": 1048576,
+  "conceptId": "99420",
+  "contentBadgeType": 1,
+  "contentId": "UP9000-PPSA99420_00-PS5GRAPHIX000000",
+  "contentVersion": "02.000.000",
+  "downloadDataSize": 0,
+  "gameIntent": {
+    "permittedIntents": [
+      {
+        "intentType": "launchActivity"
+      }
+    ]
+  },
+  "localizedParameters": {
+    "defaultLanguage": "en-US",
+    "en-US": {
+      "titleName": "graphix"
+    }
+  },
+  "masterVersion": "02.00",
+  "pubtools": {
+    "creationDate": "2026-12-16 00:00:00",
+    "toolVersion": "2.00"
+  },
+  "requiredSystemSoftwareVersion": "0x0000000000000000",
+  "sdkVersion": "0x0000000000000000",
+  "titleId": "PPSA99420",
+  "versionFileUri": ""
+}

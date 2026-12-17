@@ -8,10 +8,12 @@ build/
 *.dmg
 *.zip
 
-# .NET / SharpProspero build intermediates
-ps5-native/bin/
-ps5-native/obj/
-ps5-native/out/
+# Native PS5 OpenGL build intermediates & SDK cache
+ps5/.deps/
+ps5/build/
+ps5/dist/
+ps5/.env
+ps5/runtime/libc.prx
 
 # Local secrets & config overrides
 .env
@@ -22,3 +24,4 @@ config.json
 .DS_Store
 Thumbs.db
 *.log
+*.blend1

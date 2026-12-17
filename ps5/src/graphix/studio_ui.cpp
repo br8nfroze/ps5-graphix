@@ -1,0 +1,899 @@
+// GRAPHIX - Native frosted-glass studio UI (built on ps5-homebrew-ui / HUI).
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "graphix/studio_ui.hpp"
+
+#include "ui/glyphs.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace graphix
+{
+
+namespace
+{
+
+using hui::Action;
+using hui::Direction;
+using hui::audio::Cue;
+using hui::audio::CueEvent;
+using hui::gfx::Align;
+using hui::gfx::Color;
+using hui::gfx::DrawList;
+using hui::gfx::Rect;
+using hui::ui::Button;
+using hui::ui::Fonts;
+using hui::ui::GlyphStyle;
+using hui::ui::Hint;
+using hui::ui::HintLayout;
+
+inline void emit(std::vector<CueEvent> &cues, Cue cue, float pitch = 1.0f, float pan = 0.25f)
+{
+    cues.push_back({cue, pitch, pan, 0.9f, hui::audio::SoundSet::glass});
+}
+
+inline Color accent_from_state(const StudioState &s, float alpha = 1.0f)
+{
+    return {clampf(s.rim1.x * 0.85f + 0.15f, 0.2f, 1.0f),
+            clampf(s.rim1.y * 0.85f + 0.15f, 0.2f, 1.0f),
+            clampf(s.rim1.z * 0.85f + 0.15f, 0.2f, 1.0f), alpha};
+}
+
+inline Color rgb_color(Vec3 c, float alpha = 1.0f)
+{
+    return {clampf(c.x, 0.0f, 1.0f), clampf(c.y, 0.0f, 1.0f), clampf(c.z, 0.0f, 1.0f), alpha};
+}
+
+// Draws a standard interactive row background + label.
+void draw_row_shell(DrawList &list, const Fonts &fonts, const Rect &r, const char *label,
+                    bool focused, Color accent, bool danger = false)
+{
+    if (focused)
+    {
+        const Color fill = danger ? Color{0.55f, 0.10f, 0.16f, 0.42f}
+                                  : Color{1.0f, 1.0f, 1.0f, 0.14f};
+        const Color edge = danger ? Color{1.0f, 0.35f, 0.42f, 0.85f} : accent.with_alpha(0.85f);
+        list.glow(r, 12.0f, 8.0f, edge.with_alpha(0.18f));
+        list.bordered_rect(r, 12.0f, fill, 1.5f, edge);
+    }
+    else
+    {
+        const Color fill = danger ? Color{0.40f, 0.08f, 0.12f, 0.18f}
+                                  : Color{1.0f, 1.0f, 1.0f, 0.035f};
+        list.bordered_rect(r, 12.0f, fill, 1.0f, Color{1.0f, 1.0f, 1.0f, 0.06f});
+    }
+    const Color ink = focused ? Color{1.0f, 1.0f, 1.0f, 1.0f}
+                              : (danger ? Color{1.0f, 0.65f, 0.68f, 0.92f}
+                                        : Color{0.82f, 0.84f, 0.90f, 0.92f});
+    hui::ui::text(list, focused ? fonts.semibold : fonts.regular, label, r.x + 16.0f,
+                  r.cy() + 7.0f, 20.0f, ink);
+}
+
+void draw_stepper_row(DrawList &list, const Fonts &fonts, const Rect &r, const char *label,
+                      const char *value, bool focused, Color accent)
+{
+    draw_row_shell(list, fonts, r, label, focused, accent);
+    const Color vcol = focused ? Color{1.0f, 1.0f, 1.0f, 1.0f} : accent.with_alpha(0.92f);
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), focused ? "<  %s  >" : "%s", value);
+    hui::ui::text(list, fonts.semibold, buf, r.x + r.w - 16.0f, r.cy() + 7.0f, 19.0f, vcol,
+                  Align::right);
+}
+
+void draw_toggle_row(DrawList &list, const Fonts &fonts, const Rect &r, const char *label,
+                     bool on, const char *extra, bool focused, Color accent)
+{
+    draw_row_shell(list, fonts, r, label, focused, accent);
+    if (extra && extra[0])
+    {
+        hui::ui::text(list, fonts.mono, extra, r.x + r.w - 78.0f, r.cy() + 6.0f, 16.0f,
+                      Color{0.68f, 0.72f, 0.82f, 0.9f}, Align::right);
+    }
+    const Rect pill = {r.x + r.w - 64.0f, r.cy() - 13.0f, 48.0f, 26.0f};
+    list.bordered_rect(pill, 13.0f,
+                       on ? accent.with_alpha(0.85f) : Color{1.0f, 1.0f, 1.0f, 0.12f}, 1.0f,
+                       Color{1.0f, 1.0f, 1.0f, on ? 0.45f : 0.18f});
+    const float kx = on ? (pill.x + pill.w - 13.0f) : (pill.x + 13.0f);
+    list.circle(kx, pill.cy(), 9.0f, Color{1.0f, 1.0f, 1.0f, 0.98f});
+}
+
+void draw_slider_row(DrawList &list, const Fonts &fonts, const Rect &r, const char *label,
+                     float norm, const char *val_text, bool focused, Color bar_color, Color accent)
+{
+    draw_row_shell(list, fonts, r, label, focused, accent);
+    hui::ui::text(list, fonts.mono, val_text, r.x + r.w - 16.0f, r.cy() - 2.0f, 16.0f,
+                  focused ? Color{1.0f, 1.0f, 1.0f, 1.0f} : Color{0.72f, 0.76f, 0.85f, 0.9f},
+                  Align::right);
+    const Rect track = {r.x + 16.0f, r.y + r.h - 14.0f, r.w - 32.0f, 6.0f};
+    list.rounded_rect(track, 3.0f, Color{1.0f, 1.0f, 1.0f, 0.14f});
+    const float t = clampf(norm, 0.0f, 1.0f);
+    if (t > 0.005f)
+        list.rounded_rect({track.x, track.y, track.w * t, track.h}, 3.0f, bar_color);
+    if (focused)
+        list.circle(track.x + track.w * t, track.cy(), 7.0f, Color{1.0f, 1.0f, 1.0f, 1.0f});
+}
+
+void draw_button_row(DrawList &list, const Fonts &fonts, const Rect &r, const char *label,
+                     const char *badge, bool focused, Color accent, bool danger = false)
+{
+    draw_row_shell(list, fonts, r, label, focused, accent, danger);
+    if (badge && badge[0])
+    {
+        const float bw = fonts.semibold.measure(badge, 16.0f) + 22.0f;
+        const Rect pill = {r.x + r.w - bw - 14.0f, r.cy() - 14.0f, bw, 28.0f};
+        list.bordered_rect(pill, 14.0f,
+                           focused ? Color{1.0f, 1.0f, 1.0f, 0.22f} : Color{1.0f, 1.0f, 1.0f, 0.08f},
+                           1.0f, Color{1.0f, 1.0f, 1.0f, 0.25f});
+        hui::ui::text(list, fonts.semibold, badge, pill.cx(), pill.cy() + 5.5f, 16.0f,
+                      Color{0.96f, 0.97f, 1.0f, 0.98f}, Align::center);
+    }
+}
+
+} // namespace
+
+int StudioUI::row_count_for_tab(MenuTab tab)
+{
+    switch (tab)
+    {
+    case MenuTab::studio: return 10;
+    case MenuTab::paint:  return 8;
+    case MenuTab::stars:  return 12;
+    case MenuTab::audio:  return 7;
+    default:              return 0;
+    }
+}
+
+void StudioUI::adjust_row(StudioState &s, int dir, std::vector<CueEvent> &cues)
+{
+    if (dir == 0)
+        return;
+    const float fd = static_cast<float>(dir);
+
+    if (s.active_tab == MenuTab::studio)
+    {
+        switch (s.focus_row)
+        {
+        case 0:
+            s.subject = static_cast<SubjectMode>((static_cast<int>(s.subject) + dir + 3) % 3);
+            s.show_toast(std::string("Subject: ") + kSubjectNames[static_cast<int>(s.subject)]);
+            emit(cues, Cue::select);
+            break;
+        case 2:
+            s.word_preset = (s.word_preset + dir + kWordPresetCount) % kWordPresetCount;
+            s.word = kWordPresets[s.word_preset];
+            s.text_dirty = true;
+            emit(cues, Cue::slider);
+            break;
+        case 3:
+            s.font_style = static_cast<FontStyle>((static_cast<int>(s.font_style) + dir + 3) % 3);
+            s.text_dirty = true;
+            emit(cues, Cue::select);
+            break;
+        case 4:
+            s.spin_mode = static_cast<SpinMode>((static_cast<int>(s.spin_mode) + dir + 3) % 3);
+            emit(cues, Cue::select);
+            break;
+        case 5:
+            s.spin_speed = clampf(std::round((s.spin_speed + fd * 0.2f) * 10.0f) / 10.0f, -4.0f, 4.0f);
+            emit(cues, Cue::slider, 0.9f + (s.spin_speed + 4.0f) * 0.04f);
+            break;
+        case 6:
+            s.extrude_depth = clampf(s.extrude_depth + fd * 0.05f, 0.15f, 1.20f);
+            s.text_dirty = true;
+            emit(cues, Cue::slider);
+            break;
+        case 7:
+            s.scale = clampf(s.scale + fd * 0.05f, 0.40f, 1.80f);
+            emit(cues, Cue::slider);
+            break;
+        case 8:
+            s.bg_mode = static_cast<BgMode>((static_cast<int>(s.bg_mode) + dir + 3) % 3);
+            emit(cues, Cue::select);
+            break;
+        default:
+            break;
+        }
+    }
+    else if (s.active_tab == MenuTab::paint)
+    {
+        switch (s.focus_row)
+        {
+        case 0:
+            s.set_finish(s.finish_index + dir);
+            s.show_toast(std::string("Finish: ") + kFinishes[s.finish_index].name);
+            emit(cues, Cue::select);
+            break;
+        case 1:
+            s.set_color_preset((s.color_preset < 0 ? 0 : s.color_preset) + dir);
+            s.show_toast(std::string("Color: ") + kColorPresets[s.color_preset].name);
+            emit(cues, Cue::select);
+            break;
+        case 2:
+            s.roughness = clampf(s.roughness - fd * 0.04f, 0.02f, 0.96f); // right = glossier
+            emit(cues, Cue::slider, 0.85f + (1.0f - s.roughness) * 0.4f);
+            break;
+        case 3:
+            s.paint_color.x = clampf(s.paint_color.x + fd * 0.05f, 0.0f, 1.0f);
+            s.color_preset = -1;
+            s.rim1 = s.paint_color;
+            s.lightbar_dirty = true;
+            emit(cues, Cue::slider);
+            break;
+        case 4:
+            s.paint_color.y = clampf(s.paint_color.y + fd * 0.05f, 0.0f, 1.0f);
+            s.color_preset = -1;
+            s.rim1 = s.paint_color;
+            s.lightbar_dirty = true;
+            emit(cues, Cue::slider);
+            break;
+        case 5:
+            s.paint_color.z = clampf(s.paint_color.z + fd * 0.05f, 0.0f, 1.0f);
+            s.color_preset = -1;
+            s.rim1 = s.paint_color;
+            s.lightbar_dirty = true;
+            emit(cues, Cue::slider);
+            break;
+        default:
+            break;
+        }
+    }
+    else if (s.active_tab == MenuTab::stars)
+    {
+        switch (s.focus_row)
+        {
+        case 0: s.show_stars = !s.show_stars; emit(cues, Cue::toggle); break;
+        case 1: s.show_rings = !s.show_rings; emit(cues, Cue::toggle); break;
+        case 2: s.show_wings = !s.show_wings; emit(cues, Cue::toggle); break;
+        case 3: s.show_dust = !s.show_dust; emit(cues, Cue::toggle); break;
+        case 4: s.star_cursor_enabled = !s.star_cursor_enabled; emit(cues, Cue::toggle); break;
+        case 5:
+            s.star_size = clampf(s.star_size + fd * 0.08f, 0.25f, 2.50f);
+            emit(cues, Cue::slider);
+            break;
+        case 6:
+            s.cursor_pos.z = clampf(s.cursor_pos.z + fd * 0.10f, -1.50f, 1.50f);
+            emit(cues, Cue::slider);
+            break;
+        default:
+            break;
+        }
+    }
+    else if (s.active_tab == MenuTab::audio)
+    {
+        switch (s.focus_row)
+        {
+        case 0: s.bgm_muted = !s.bgm_muted; emit(cues, Cue::toggle); break;
+        case 1:
+            s.bgm_volume = clampf(s.bgm_volume + fd * 0.05f, 0.0f, 1.0f);
+            s.bgm_muted = false;
+            emit(cues, Cue::slider, 0.85f + s.bgm_volume * 0.4f);
+            break;
+        case 2: s.sfx_enabled = !s.sfx_enabled; emit(cues, Cue::toggle); break;
+        case 3: s.haptics_enabled = !s.haptics_enabled; emit(cues, Cue::toggle); break;
+        case 4: s.show_fps = !s.show_fps; emit(cues, Cue::toggle); break;
+        default:
+            break;
+        }
+    }
+}
+
+void StudioUI::activate_row(StudioState &s, std::vector<CueEvent> &cues)
+{
+    if (s.active_tab == MenuTab::studio)
+    {
+        if (s.focus_row == 1)
+        {
+            s.request_ime = true;
+            emit(cues, Cue::modal_open);
+            return;
+        }
+        if (s.focus_row == 9)
+        {
+            s.reset_camera();
+            s.show_toast("Camera reset");
+            emit(cues, Cue::select);
+            return;
+        }
+        adjust_row(s, 1, cues);
+    }
+    else if (s.active_tab == MenuTab::paint)
+    {
+        if (s.focus_row == 7)
+        {
+            s.set_finish(0);
+            s.set_color_preset(0);
+            s.show_toast("Reset to Silver Chrome");
+            emit(cues, Cue::select);
+            return;
+        }
+        adjust_row(s, 1, cues);
+    }
+    else if (s.active_tab == MenuTab::stars)
+    {
+        switch (s.focus_row)
+        {
+        case 0: case 1: case 2: case 3: case 4:
+            adjust_row(s, 1, cues);
+            break;
+        case 7:
+            s.stars.push_back({s.cursor_pos, s.star_size, s.rand01() * kTau});
+            s.show_stars = true;
+            s.rumble_pulse = true;
+            emit(cues, Cue::place, 1.05f, 0.0f);
+            break;
+        case 8:
+            s.add_random_stars(5);
+            s.show_toast("+5 star sparkles added");
+            s.rumble_pulse = true;
+            emit(cues, Cue::spawn, 1.1f, 0.0f);
+            break;
+        case 9:
+            if (!s.stars.empty())
+            {
+                s.stars.pop_back();
+                emit(cues, Cue::undo, 0.95f, 0.0f);
+            }
+            else
+            {
+                emit(cues, Cue::error);
+            }
+            break;
+        case 10:
+            s.reset_stars();
+            s.show_stars = true;
+            s.show_toast("Reset to 5 default stars");
+            emit(cues, Cue::select);
+            break;
+        case 11:
+            s.stars.clear();
+            s.show_toast("Cleared all stars");
+            emit(cues, Cue::erase);
+            break;
+        default:
+            break;
+        }
+    }
+    else if (s.active_tab == MenuTab::audio)
+    {
+        if (s.focus_row == 5)
+        {
+            s.panel_open = false;
+            emit(cues, Cue::modal_close);
+            return;
+        }
+        if (s.focus_row == 6)
+        {
+            s.request_quit = true;
+            emit(cues, Cue::back);
+            return;
+        }
+        adjust_row(s, 1, cues);
+    }
+}
+
+void StudioUI::update(StudioState &s, const hui::InputFrame &input, float dt,
+                      std::vector<CueEvent> &cues)
+{
+    s.elapsed += dt;
+    s.spin_y += dt * s.spin_speed;
+    if (s.spin_mode == SpinMode::tumble)
+    {
+        s.spin_x += dt * s.spin_speed * 0.50f;
+        s.spin_z += dt * s.spin_speed * 0.25f;
+    }
+    s.wheel_angle += dt * s.spin_speed * 1.6f;
+
+    if (s.toast_timer > 0.0f)
+        s.toast_timer = std::max(0.0f, s.toast_timer - dt);
+
+    // Toggle sidebar with Triangle or Options
+    if (input.is_pressed(Action::north) || input.is_pressed(Action::menu))
+    {
+        if (s.zen_mode)
+        {
+            s.zen_mode = false;
+            s.panel_open = true;
+        }
+        else
+        {
+            s.panel_open = !s.panel_open;
+        }
+        emit(cues, s.panel_open ? Cue::open : Cue::modal_close);
+    }
+
+    // Touchpad toggles pure Zen mode (zero HUD for clean screenshots/capture card)
+    if (input.is_pressed(Action::touch))
+    {
+        s.zen_mode = !s.zen_mode;
+        if (s.zen_mode)
+            s.panel_open = false;
+        emit(cues, Cue::toggle);
+    }
+
+    // Smooth panel slide animation
+    const float target_anim = (s.panel_open && !s.zen_mode) ? 1.0f : 0.0f;
+    s.panel_anim = lerpf(s.panel_anim, target_anim, clampf(dt * 12.0f, 0.0f, 1.0f));
+
+    // Analog camera orbit (Left Stick) + star cursor aim (Right Stick) + Zoom (L2/R2)
+    s.orbit.y += input.stick_x * dt * 1.9f;
+    s.orbit.x = clampf(s.orbit.x + input.stick_y * dt * 1.35f, -0.85f, 0.85f);
+
+    s.cursor_pos.x = clampf(s.cursor_pos.x + input.stick2_x * dt * 3.8f, -5.0f, 5.0f);
+    s.cursor_pos.y = clampf(s.cursor_pos.y - input.stick2_y * dt * 2.9f, -3.0f, 3.0f);
+
+    s.cam_distance = clampf(s.cam_distance + (input.trigger_l - input.trigger_r) * dt * 4.2f, 3.4f, 13.5f);
+
+    if (s.panel_open && !s.zen_mode)
+    {
+        // Switch tabs with L1 / R1
+        if (input.is_pressed(Action::page_next))
+        {
+            s.active_tab = static_cast<MenuTab>((static_cast<int>(s.active_tab) + 1) % 4);
+            s.focus_row = 0;
+            emit(cues, Cue::tab, 1.05f);
+        }
+        if (input.is_pressed(Action::page_prev))
+        {
+            s.active_tab = static_cast<MenuTab>((static_cast<int>(s.active_tab) + 3) % 4);
+            s.focus_row = 0;
+            emit(cues, Cue::tab, 0.95f);
+        }
+
+        // D-pad navigates & adjusts panel (keep Left Stick free to orbit 3D model smoothly!)
+        if (!input.nav_from_stick)
+        {
+            const int rows = row_count_for_tab(s.active_tab);
+            if (input.nav == Direction::down)
+            {
+                s.focus_row = (s.focus_row + 1) % rows;
+                emit(cues, Cue::focus, 1.02f - static_cast<float>(s.focus_row) * 0.015f);
+            }
+            else if (input.nav == Direction::up)
+            {
+                s.focus_row = (s.focus_row - 1 + rows) % rows;
+                emit(cues, Cue::focus, 1.02f - static_cast<float>(s.focus_row) * 0.015f);
+            }
+            else if (input.nav == Direction::right)
+            {
+                adjust_row(s, 1, cues);
+            }
+            else if (input.nav == Direction::left)
+            {
+                adjust_row(s, -1, cues);
+            }
+        }
+
+        if (input.is_pressed(Action::confirm))
+            activate_row(s, cues);
+        if (input.is_pressed(Action::back))
+        {
+            s.panel_open = false;
+            emit(cues, Cue::modal_close);
+        }
+    }
+    else
+    {
+        // Clean View / Zen Mode direct creative studio controls
+        if (input.is_pressed(Action::page_next))
+        {
+            s.set_finish(s.finish_index + 1);
+            s.show_toast(std::string("Finish: ") + kFinishes[s.finish_index].name);
+            emit(cues, Cue::tab, 1.06f, 0.0f);
+        }
+        if (input.is_pressed(Action::page_prev))
+        {
+            s.set_finish(s.finish_index - 1);
+            s.show_toast(std::string("Finish: ") + kFinishes[s.finish_index].name);
+            emit(cues, Cue::tab, 0.94f, 0.0f);
+        }
+        if (!input.nav_from_stick && !input.nav_repeat)
+        {
+            if (input.nav == Direction::right)
+            {
+                s.set_color_preset((s.color_preset < 0 ? 0 : s.color_preset) + 1);
+                s.show_toast(std::string("Color: ") + kColorPresets[s.color_preset].name);
+                emit(cues, Cue::select, 1.0f, 0.0f);
+            }
+            else if (input.nav == Direction::left)
+            {
+                s.set_color_preset((s.color_preset < 0 ? 0 : s.color_preset) - 1);
+                s.show_toast(std::string("Color: ") + kColorPresets[s.color_preset].name);
+                emit(cues, Cue::select, 1.0f, 0.0f);
+            }
+            else if (input.nav == Direction::up)
+            {
+                s.subject = static_cast<SubjectMode>((static_cast<int>(s.subject) + 1) % 3);
+                s.show_toast(std::string("Subject: ") + kSubjectNames[static_cast<int>(s.subject)]);
+                emit(cues, Cue::select, 1.0f, 0.0f);
+            }
+            else if (input.nav == Direction::down)
+            {
+                s.word_preset = (s.word_preset + 1) % kWordPresetCount;
+                s.word = kWordPresets[s.word_preset];
+                s.text_dirty = true;
+                s.show_toast("Word: " + s.word);
+                emit(cues, Cue::select, 1.0f, 0.0f);
+            }
+        }
+        // Cross drops a 3D 4-point star sparkle right at the cursor (unlimited!)
+        if (input.is_pressed(Action::confirm))
+        {
+            s.stars.push_back({s.cursor_pos, s.star_size, s.rand01() * kTau});
+            s.show_stars = true;
+            s.rumble_pulse = true;
+            emit(cues, Cue::place, 0.96f + s.rand01() * 0.14f, clampf(s.cursor_pos.x * 0.18f, -0.8f, 0.8f));
+        }
+        // Square removes last star
+        if (input.is_pressed(Action::west) && !s.stars.empty())
+        {
+            s.stars.pop_back();
+            emit(cues, Cue::undo, 0.92f, 0.0f);
+        }
+        // Circle adds a +5 burst
+        if (input.is_pressed(Action::back))
+        {
+            s.add_random_stars(5);
+            s.rumble_pulse = true;
+            s.show_toast("+5 star sparkles");
+            emit(cues, Cue::spawn, 1.12f, 0.0f);
+        }
+    }
+}
+
+void StudioUI::draw(DrawList &list, const StudioState &s, const Fonts &fonts,
+                    std::uint32_t glass_texture, std::uint32_t icon_texture) const
+{
+    if (s.zen_mode)
+        return;
+
+    const Color accent = accent_from_state(s);
+
+    // ---------------------------------------------------------------------
+    // 1. Top-Left Brand & Status Pill
+    // ---------------------------------------------------------------------
+    {
+        char meta[128];
+        std::snprintf(meta, sizeof(meta), "%s  \xC2\xB7  %s  \xC2\xB7  %zu stars",
+                      kSubjectNames[static_cast<int>(s.subject)],
+                      kFinishes[s.finish_index].name, s.stars.size());
+        char fps_buf[24];
+        std::snprintf(fps_buf, sizeof(fps_buf), "%.0f FPS", s.fps);
+
+        const float brand_w = fonts.display.measure("GRAPHIX", 22.0f, 4.5f);
+        const float meta_w = fonts.regular.measure(meta, 18.0f);
+        const float fps_w = s.show_fps ? (fonts.mono.measure(fps_buf, 17.0f) + 34.0f) : 0.0f;
+        const float pill_w = 24.0f + (icon_texture ? 44.0f : 0.0f) + brand_w + 28.0f + meta_w + fps_w + 22.0f;
+        const Rect pill = {44.0f, 36.0f, pill_w, 58.0f};
+
+        list.shadow(pill, 29.0f, 22.0f, Color{0.0f, 0.0f, 0.0f, 0.45f});
+        list.glass(glass_texture, pill, 29.0f, Color{0.06f, 0.07f, 0.11f, 0.68f});
+        list.bordered_rect(pill, 29.0f, Color{0.04f, 0.05f, 0.08f, 0.30f}, 1.5f,
+                           Color{1.0f, 1.0f, 1.0f, 0.18f});
+
+        float cx = pill.x + 20.0f;
+        if (icon_texture != 0)
+        {
+            list.image(icon_texture, {cx, pill.cy() - 16.0f, 32.0f, 32.0f}, hui::gfx::kFullUv,
+                       Color{1, 1, 1, 1}, 8.0f);
+            cx += 44.0f;
+        }
+        hui::ui::text(list, fonts.display, "GRAPHIX", cx, pill.cy() + 7.5f, 22.0f,
+                      Color{1.0f, 1.0f, 1.0f, 0.98f}, Align::left, 4.5f);
+        cx += brand_w + 14.0f;
+        list.rounded_rect({cx, pill.cy() - 12.0f, 1.5f, 24.0f}, 1.0f, Color{1, 1, 1, 0.18f});
+        cx += 14.0f;
+        hui::ui::text(list, fonts.regular, meta, cx, pill.cy() + 6.5f, 18.0f,
+                      Color{0.80f, 0.83f, 0.90f, 0.92f});
+        if (s.show_fps)
+        {
+            cx += meta_w + 14.0f;
+            list.rounded_rect({cx, pill.cy() - 12.0f, 1.5f, 24.0f}, 1.0f, Color{1, 1, 1, 0.18f});
+            cx += 14.0f;
+            hui::ui::text(list, fonts.mono, fps_buf, cx, pill.cy() + 6.0f, 17.0f,
+                          accent.with_alpha(0.95f));
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 2. Top-Center Toast Notification
+    // ---------------------------------------------------------------------
+    if (s.toast_timer > 0.0f && !s.toast_text.empty())
+    {
+        const float alpha = clampf(s.toast_timer * 2.5f, 0.0f, 1.0f);
+        const float tw = fonts.semibold.measure(s.toast_text, 20.0f) + 52.0f;
+        const Rect tr = {960.0f - tw * 0.5f, 112.0f, tw, 46.0f};
+        list.push_opacity(alpha);
+        list.shadow(tr, 23.0f, 18.0f, Color{0, 0, 0, 0.5f});
+        list.glass(glass_texture, tr, 23.0f, Color{0.08f, 0.09f, 0.15f, 0.80f});
+        list.bordered_rect(tr, 23.0f, Color{0.05f, 0.06f, 0.10f, 0.35f}, 1.5f,
+                           accent.with_alpha(0.75f));
+        hui::ui::text(list, fonts.semibold, s.toast_text, tr.cx(), tr.cy() + 7.0f, 20.0f,
+                      Color{1, 1, 1, 1}, Align::center);
+        list.pop_opacity();
+    }
+
+    // ---------------------------------------------------------------------
+    // 3. Right-Side Frosted Glass Studio Panel
+    // ---------------------------------------------------------------------
+    if (s.panel_anim > 0.01f)
+    {
+        const float slide_x = (1.0f - s.panel_anim) * 560.0f;
+        const Rect panel = {1396.0f + slide_x, 36.0f, 480.0f, 906.0f};
+
+        list.push_opacity(clampf(s.panel_anim * 1.15f, 0.0f, 1.0f));
+        list.shadow(panel, 28.0f, 36.0f, Color{0.0f, 0.0f, 0.0f, 0.60f});
+        list.glass(glass_texture, panel, 28.0f, Color{0.06f, 0.07f, 0.11f, 0.78f});
+        list.bordered_rect(panel, 28.0f, Color{0.03f, 0.04f, 0.07f, 0.42f}, 1.5f,
+                           Color{1.0f, 1.0f, 1.0f, 0.18f});
+
+        // Header line
+        hui::ui::text(list, fonts.display, "STUDIO", panel.x + 26.0f, panel.y + 42.0f,
+                      20.0f, Color{1, 1, 1, 0.96f}, Align::left, 4.0f);
+        hui::ui::text(list, fonts.mono, "PPSA99420 \xC2\xB7 GL4.6", panel.x + panel.w - 26.0f,
+                      panel.y + 41.0f, 15.0f, Color{0.62f, 0.66f, 0.76f, 0.85f}, Align::right);
+
+        // 4-Tab Bar (STUDIO | PAINT | STARS | AUDIO)
+        const Rect tab_bar = {panel.x + 22.0f, panel.y + 62.0f, panel.w - 44.0f, 44.0f};
+        list.bordered_rect(tab_bar, 14.0f, Color{0.0f, 0.0f, 0.0f, 0.35f}, 1.0f,
+                           Color{1.0f, 1.0f, 1.0f, 0.10f});
+        const float tab_w = (tab_bar.w - 8.0f) * 0.25f;
+        for (int i = 0; i < 4; ++i)
+        {
+            const bool active = (static_cast<int>(s.active_tab) == i);
+            const Rect tr = {tab_bar.x + 4.0f + tab_w * static_cast<float>(i), tab_bar.y + 4.0f,
+                             tab_w, tab_bar.h - 8.0f};
+            if (active)
+            {
+                list.rounded_rect(tr, 10.0f, Color{1.0f, 1.0f, 1.0f, 0.96f});
+                hui::ui::text(list, fonts.semibold, kTabNames[i], tr.cx(), tr.cy() + 5.5f, 16.0f,
+                              Color{0.04f, 0.04f, 0.07f, 1.0f}, Align::center, 1.2f);
+            }
+            else
+            {
+                hui::ui::text(list, fonts.semibold, kTabNames[i], tr.cx(), tr.cy() + 5.5f, 16.0f,
+                              Color{0.72f, 0.75f, 0.84f, 0.88f}, Align::center, 1.2f);
+            }
+        }
+
+        const float rx = panel.x + 22.0f;
+        const float rw = panel.w - 44.0f;
+        float ry = tab_bar.y + tab_bar.h + 18.0f;
+        char buf[64];
+
+        if (s.active_tab == MenuTab::studio)
+        {
+            constexpr float rh = 60.0f;
+            constexpr float gap = 10.0f;
+            auto row = [&](int i) -> Rect {
+                const Rect r = {rx, ry, rw, rh};
+                ry += rh + gap;
+                (void)i;
+                return r;
+            };
+            draw_stepper_row(list, fonts, row(0), "3D Subject",
+                             kSubjectNames[static_cast<int>(s.subject)], s.focus_row == 0, accent);
+            draw_button_row(list, fonts, row(1), "Custom Word",
+                            s.word.empty() ? "Type..." : s.word.c_str(), s.focus_row == 1, accent);
+            draw_stepper_row(list, fonts, row(2), "Word Preset", kWordPresets[s.word_preset],
+                             s.focus_row == 2, accent);
+            draw_stepper_row(list, fonts, row(3), "Font Style",
+                             kFontStyleNames[static_cast<int>(s.font_style)], s.focus_row == 3, accent);
+            draw_stepper_row(list, fonts, row(4), "Spin Axis",
+                             kSpinModeNames[static_cast<int>(s.spin_mode)], s.focus_row == 4, accent);
+            std::snprintf(buf, sizeof(buf), "%.1fx", s.spin_speed);
+            draw_slider_row(list, fonts, row(5), "Spin Speed", (s.spin_speed + 4.0f) / 8.0f, buf,
+                            s.focus_row == 5, accent, accent);
+            std::snprintf(buf, sizeof(buf), "%.2f", s.extrude_depth);
+            draw_slider_row(list, fonts, row(6), "3D Depth", (s.extrude_depth - 0.15f) / 1.05f, buf,
+                            s.focus_row == 6, accent, accent);
+            std::snprintf(buf, sizeof(buf), "%.2fx", s.scale);
+            draw_slider_row(list, fonts, row(7), "Scale", (s.scale - 0.40f) / 1.40f, buf,
+                            s.focus_row == 7, accent, accent);
+            draw_stepper_row(list, fonts, row(8), "Background",
+                             kBgModeNames[static_cast<int>(s.bg_mode)], s.focus_row == 8, accent);
+            draw_button_row(list, fonts, row(9), "Reset Camera Angle", "Reset", s.focus_row == 9,
+                            accent);
+        }
+        else if (s.active_tab == MenuTab::paint)
+        {
+            constexpr float rh = 58.0f;
+            constexpr float gap = 10.0f;
+            auto row = [&]() -> Rect {
+                const Rect r = {rx, ry, rw, rh};
+                ry += rh + gap;
+                return r;
+            };
+            draw_stepper_row(list, fonts, row(), "Paint Finish", kFinishes[s.finish_index].name,
+                             s.focus_row == 0, accent);
+
+            // Live 3x4 visual chip grid of all 12 automotive paint finishes
+            constexpr int cols = 3;
+            const float cw = (rw - 12.0f) / 3.0f;
+            const float ch = 30.0f;
+            for (int i = 0; i < kFinishCount; ++i)
+            {
+                const int c = i % cols;
+                const int r = i / cols;
+                const Rect chip = {rx + c * (cw + 6.0f), ry + r * (ch + 6.0f), cw, ch};
+                const bool sel = (i == s.finish_index);
+                list.bordered_rect(chip, 8.0f,
+                                   sel ? accent.with_alpha(0.32f) : Color{1, 1, 1, 0.04f},
+                                   sel ? 1.5f : 1.0f,
+                                   sel ? Color{1, 1, 1, 0.90f} : Color{1, 1, 1, 0.08f});
+                hui::ui::text(list, sel ? fonts.semibold : fonts.regular, kFinishes[i].name,
+                              chip.cx(), chip.cy() + 4.5f, 13.5f,
+                              sel ? Color{1, 1, 1, 1} : Color{0.72f, 0.75f, 0.84f, 0.86f},
+                              Align::center);
+            }
+            ry += 4 * (ch + 6.0f) + 6.0f;
+
+            draw_stepper_row(list, fonts, row(), "Color Preset",
+                             s.color_preset >= 0 ? kColorPresets[s.color_preset].name : "Custom RGB",
+                             s.focus_row == 1, accent);
+
+            // 8 circular color swatch dots
+            for (int i = 0; i < kColorPresetCount; ++i)
+            {
+                const float sx = rx + 24.0f + static_cast<float>(i) * 55.0f;
+                const float sy = ry + 14.0f;
+                if (i == s.color_preset)
+                    list.ring(sx, sy, 15.0f, 2.2f, Color{1, 1, 1, 0.95f});
+                list.circle(sx, sy, 11.0f, Color::rgb(kColorPresets[i].hex));
+            }
+            ry += 38.0f;
+
+            const float polish = 1.0f - s.roughness;
+            std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(std::round(polish * 100.0f)));
+            draw_slider_row(list, fonts, row(), "Polish / Gloss", polish, buf, s.focus_row == 2,
+                            accent, accent);
+            std::snprintf(buf, sizeof(buf), "%d", static_cast<int>(std::round(s.paint_color.x * 255.0f)));
+            draw_slider_row(list, fonts, row(), "Custom Red", s.paint_color.x, buf, s.focus_row == 3,
+                            Color{0.96f, 0.25f, 0.35f, 1.0f}, accent);
+            std::snprintf(buf, sizeof(buf), "%d", static_cast<int>(std::round(s.paint_color.y * 255.0f)));
+            draw_slider_row(list, fonts, row(), "Custom Green", s.paint_color.y, buf, s.focus_row == 4,
+                            Color{0.25f, 0.92f, 0.50f, 1.0f}, accent);
+            std::snprintf(buf, sizeof(buf), "%d", static_cast<int>(std::round(s.paint_color.z * 255.0f)));
+            draw_slider_row(list, fonts, row(), "Custom Blue", s.paint_color.z, buf, s.focus_row == 5,
+                            Color{0.28f, 0.65f, 1.00f, 1.0f}, accent);
+
+            const Rect sw_row = row();
+            std::snprintf(buf, sizeof(buf), "#%02X%02X%02X",
+                          static_cast<int>(std::round(s.paint_color.x * 255.0f)),
+                          static_cast<int>(std::round(s.paint_color.y * 255.0f)),
+                          static_cast<int>(std::round(s.paint_color.z * 255.0f)));
+            draw_row_shell(list, fonts, sw_row, "Active Paint + Light Bar", s.focus_row == 6, accent);
+            list.circle(sw_row.x + sw_row.w - 118.0f, sw_row.cy(), 11.0f, rgb_color(s.paint_color));
+            list.ring(sw_row.x + sw_row.w - 118.0f, sw_row.cy(), 12.0f, 1.2f, Color{1, 1, 1, 0.5f});
+            hui::ui::text(list, fonts.mono, buf, sw_row.x + sw_row.w - 16.0f, sw_row.cy() + 6.0f,
+                          17.0f, Color{0.92f, 0.94f, 1.0f, 0.95f}, Align::right);
+
+            draw_button_row(list, fonts, row(), "Reset Silver Chrome", "Default", s.focus_row == 7,
+                            accent);
+        }
+        else if (s.active_tab == MenuTab::stars)
+        {
+            constexpr float rh = 52.0f;
+            constexpr float gap = 7.0f;
+            auto row = [&]() -> Rect {
+                const Rect r = {rx, ry, rw, rh};
+                ry += rh + gap;
+                return r;
+            };
+            std::snprintf(buf, sizeof(buf), "%zu placed", s.stars.size());
+            draw_toggle_row(list, fonts, row(), "4-Point Star Sparkles", s.show_stars, buf,
+                            s.focus_row == 0, accent);
+            draw_toggle_row(list, fonts, row(), "Orbital Swoosh Rings", s.show_rings, nullptr,
+                            s.focus_row == 1, accent);
+            draw_toggle_row(list, fonts, row(), "Cybersigilism Wings", s.show_wings, nullptr,
+                            s.focus_row == 2, accent);
+            draw_toggle_row(list, fonts, row(), "Ambient Starfield Dust", s.show_dust, nullptr,
+                            s.focus_row == 3, accent);
+            draw_toggle_row(list, fonts, row(), "3D Placement Cursor", s.star_cursor_enabled, nullptr,
+                            s.focus_row == 4, accent);
+            std::snprintf(buf, sizeof(buf), "%.2fx", s.star_size);
+            draw_slider_row(list, fonts, row(), "Star Size", (s.star_size - 0.25f) / 2.25f, buf,
+                            s.focus_row == 5, accent, accent);
+            std::snprintf(buf, sizeof(buf), "%+.2f", s.cursor_pos.z);
+            draw_slider_row(list, fonts, row(), "Cursor Depth (Z)", (s.cursor_pos.z + 1.50f) / 3.0f,
+                            buf, s.focus_row == 6, accent, accent);
+            draw_button_row(list, fonts, row(), "Drop Star at Cursor", "+1", s.focus_row == 7, accent);
+            draw_button_row(list, fonts, row(), "Random Star Burst", "+5", s.focus_row == 8, accent);
+            draw_button_row(list, fonts, row(), "Undo Last Star", "Undo", s.focus_row == 9, accent);
+            draw_button_row(list, fonts, row(), "Restore Default Stars", "Reset 5", s.focus_row == 10,
+                            accent);
+            draw_button_row(list, fonts, row(), "Clear All Stars", "Clear", s.focus_row == 11,
+                            accent, true);
+        }
+        else if (s.active_tab == MenuTab::audio)
+        {
+            constexpr float rh = 62.0f;
+            constexpr float gap = 12.0f;
+            auto row = [&]() -> Rect {
+                const Rect r = {rx, ry, rw, rh};
+                ry += rh + gap;
+                return r;
+            };
+            const char *bgm_lbl = !s.bgm_available ? "No track" : (s.bgm_muted ? "Muted" : "Looping");
+            draw_toggle_row(list, fonts, row(), "Background Music", !s.bgm_muted && s.bgm_available,
+                            bgm_lbl, s.focus_row == 0, accent);
+            std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(std::round(s.bgm_volume * 100.0f)));
+            draw_slider_row(list, fonts, row(), "BGM Volume", s.bgm_volume, buf, s.focus_row == 1,
+                            accent, accent);
+            draw_toggle_row(list, fonts, row(), "UI Sound Effects", s.sfx_enabled, nullptr,
+                            s.focus_row == 2, accent);
+            draw_toggle_row(list, fonts, row(), "DualSense Haptics", s.haptics_enabled, nullptr,
+                            s.focus_row == 3, accent);
+            draw_toggle_row(list, fonts, row(), "Show FPS Counter", s.show_fps, nullptr,
+                            s.focus_row == 4, accent);
+            draw_button_row(list, fonts, row(), "Enter Clean Studio View", "Hide HUD",
+                            s.focus_row == 5, accent);
+            draw_button_row(list, fonts, row(), "Exit GRAPHIX", "Close App", s.focus_row == 6,
+                            accent, true);
+
+            // Footer summary card
+            const Rect info = {rx, ry + 16.0f, rw, 154.0f};
+            list.bordered_rect(info, 16.0f, Color{1, 1, 1, 0.03f}, 1.0f, Color{1, 1, 1, 0.08f});
+            hui::ui::text(list, fonts.semibold, "GRAPHIX  v2.0  (Native PS5)", info.x + 18.0f,
+                          info.y + 34.0f, 18.0f, Color{1, 1, 1, 0.94f});
+            hui::ui::text(list, fonts.regular, "OpenGL 4.6 Core \xC2\xB7 GLSL 4.60 \xC2\xB7 No WebView",
+                          info.x + 18.0f, info.y + 62.0f, 16.0f, accent.with_alpha(0.92f));
+            hui::ui::text(list, fonts.regular, "Built on ps5-native-app-boilerplate & ps5-opengl.",
+                          info.x + 18.0f, info.y + 92.0f, 15.5f, Color{0.70f, 0.74f, 0.82f, 0.88f});
+            hui::ui::text(list, fonts.mono, "github.com/br8nfroze/ps5-graphix",
+                          info.x + 18.0f, info.y + 124.0f, 15.0f, Color{0.62f, 0.66f, 0.78f, 0.85f});
+        }
+
+        // Bottom tip inside panel
+        hui::ui::text(list, fonts.regular, "Triangle: Clean View  |  Right Stick + Cross: place stars",
+                      panel.cx(), panel.y + panel.h - 22.0f, 15.0f,
+                      Color{0.64f, 0.68f, 0.78f, 0.82f}, Align::center);
+        list.pop_opacity();
+    }
+
+    // ---------------------------------------------------------------------
+    // 4. Bottom Frosted Glass DualSense Hint Bar
+    // ---------------------------------------------------------------------
+    {
+        static const Hint kPanelHints[] = {
+            {Button::dpad, "Navigate"},
+            {Button::l1, "Tab", Button::r1},
+            {Button::cross, "Select"},
+            {Button::left_stick, "Orbit"},
+            {Button::l2, "Zoom", Button::r2},
+            {Button::triangle, "Hide Panel"},
+            {Button::touchpad, "Zen Mode"},
+        };
+        static const Hint kCleanHints[] = {
+            {Button::left_stick, "Orbit"},
+            {Button::right_stick, "Aim Star"},
+            {Button::cross, "Place Star"},
+            {Button::square, "Undo"},
+            {Button::circle, "+5 Burst"},
+            {Button::l1, "Finish", Button::r1},
+            {Button::dpad, "Color / Subject"},
+            {Button::triangle, "Panel"},
+        };
+        const Hint *hints = s.panel_open ? kPanelHints : kCleanHints;
+        const int count = s.panel_open ? 7 : 8;
+
+        HintLayout hl;
+        hl.size = 30.0f;
+        hl.text_size = 19.0f;
+        hl.cy = 1018.0f;
+        hl.item_gap = 28.0f;
+        hl.font = &fonts.regular;
+
+        const float hw = hui::ui::measure_hints(fonts, hints, count, hl);
+        const Rect bar = {960.0f - (hw + 56.0f) * 0.5f, 990.0f, hw + 56.0f, 56.0f};
+        list.shadow(bar, 28.0f, 18.0f, Color{0, 0, 0, 0.45f});
+        list.glass(glass_texture, bar, 28.0f, Color{0.06f, 0.07f, 0.11f, 0.68f});
+        list.bordered_rect(bar, 28.0f, Color{0.03f, 0.04f, 0.07f, 0.28f}, 1.2f,
+                           Color{1, 1, 1, 0.16f});
+        const GlyphStyle gs = GlyphStyle::dark();
+        hui::ui::draw_hints(list, fonts, gs, hints, count, bar.x + 28.0f, false, hl);
+    }
+}
+
+} // namespace graphix

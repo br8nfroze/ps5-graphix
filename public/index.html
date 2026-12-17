@@ -11,6 +11,7 @@
     <!-- Offline Bundled Libraries -->
     <script src="/vendor/lucide.min.js"></script>
     <script src="/vendor/three.min.js"></script>
+    <script src="/vendor/GLTFLoader.js"></script>
     <script src="/vendor/opentype.min.js"></script>
 
     <style>
@@ -252,6 +253,14 @@
                 <button onclick="setSubjectMode('both')" data-subject="both"
                     class="subject-btn py-2 px-2 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:bg-white/10 transition cursor-pointer">
                     Text + Car
+                </button>
+            </div>
+            <div class="pt-0.5">
+                <input id="customGlbInput" type="file" accept=".glb,.gltf" class="hidden" onchange="handleCustomGlbUpload(event)">
+                <button type="button" onclick="document.getElementById('customGlbInput').click()"
+                    class="w-full py-1.5 px-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-dashed border-white/20 hover:border-white/50 text-[10px] font-semibold text-zinc-300 hover:text-white transition cursor-pointer flex items-center justify-center gap-1.5">
+                    <i data-lucide="box" class="w-3.5 h-3.5"></i>
+                    <span id="customGlbBtnText">Import Custom Blender .GLB</span>
                 </button>
             </div>
         </div>
@@ -1793,240 +1802,228 @@
         }
 
         // ==========================================
-        // PROCEDURAL 3D TESLA ROADSTER (2ND GEN)
+        // BLENDER GLB TESLA ROADSTER LOADER & CUSTOM .GLB IMPORT
         // ==========================================
-        function buildTeslaRoadster() {
-            roadsterGroup = new THREE.Group();
+        function bindRoadsterMaterialsAndWheels(rootObj) {
             roadsterWheels = [];
 
             const glassMat = new THREE.MeshPhysicalMaterial({
-                color: 0x090d16,
-                metalness: 0.15,
-                roughness: 0.04,
+                color: 0x3b2210,
+                metalness: 0.28,
+                roughness: 0.035,
                 clearcoat: 1.0,
-                clearcoatRoughness: 0.02,
+                clearcoatRoughness: 0.015,
                 envMap: envMapTexture,
-                envMapIntensity: 2.8
+                envMapIntensity: 2.7
             });
 
-            const trimMat = new THREE.MeshStandardMaterial({
-                color: 0x111318,
+            const carbonMat = new THREE.MeshStandardMaterial({
+                color: 0x101218,
                 metalness: 0.35,
+                roughness: 0.38,
+                envMap: envMapTexture,
+                envMapIntensity: 1.15
+            });
+
+            const copperMat = new THREE.MeshPhysicalMaterial({
+                color: 0xd47d38,
+                metalness: 0.94,
+                roughness: 0.20,
+                clearcoat: 0.5,
+                clearcoatRoughness: 0.12,
+                envMap: envMapTexture,
+                envMapIntensity: 2.4
+            });
+
+            const amberMat = new THREE.MeshStandardMaterial({
+                color: 0xff922b,
+                emissive: 0xff6a00,
+                emissiveIntensity: 3.0,
+                roughness: 0.12
+            });
+
+            const plateMat = new THREE.MeshStandardMaterial({
+                color: 0xe6e8ee,
+                metalness: 0.08,
                 roughness: 0.42,
                 envMap: envMapTexture,
-                envMapIntensity: 1.1
+                envMapIntensity: 0.6
             });
 
             const tireMat = new THREE.MeshStandardMaterial({
-                color: 0x0d0e11,
-                metalness: 0.05,
-                roughness: 0.88
+                color: 0x0c0d10,
+                metalness: 0.03,
+                roughness: 0.90
+            });
+
+            const darkRimMat = new THREE.MeshPhysicalMaterial({
+                color: 0x0e1016,
+                metalness: 0.88,
+                roughness: 0.16,
+                clearcoat: 0.7,
+                clearcoatRoughness: 0.06,
+                envMap: envMapTexture,
+                envMapIntensity: 2.1
             });
 
             const rimMat = new THREE.MeshPhysicalMaterial({
-                color: 0xd4d4d8,
+                color: 0xdce0e8,
                 metalness: 0.96,
                 roughness: 0.12,
                 clearcoat: 0.8,
+                clearcoatRoughness: 0.04,
                 envMap: envMapTexture,
-                envMapIntensity: 2.2
+                envMapIntensity: 2.3
             });
 
-            const caliperMat = new THREE.MeshStandardMaterial({
+            const rotorMat = new THREE.MeshStandardMaterial({
+                color: 0x8a8f98,
+                metalness: 0.92,
+                roughness: 0.34,
+                envMap: envMapTexture,
+                envMapIntensity: 1.4
+            });
+
+            const caliperMat = new THREE.MeshPhysicalMaterial({
                 color: 0xdc2626,
-                emissive: 0x450a0a,
-                metalness: 0.4,
-                roughness: 0.3
+                emissive: 0x3b0606,
+                metalness: 0.35,
+                roughness: 0.24,
+                clearcoat: 0.8,
+                envMap: envMapTexture,
+                envMapIntensity: 1.4
             });
 
             const headLightMat = new THREE.MeshStandardMaterial({
                 color: 0xffffff,
                 emissive: 0xe0f2fe,
-                emissiveIntensity: 2.8,
-                roughness: 0.1
+                emissiveIntensity: 3.0,
+                roughness: 0.06
             });
 
             const tailLightMat = new THREE.MeshStandardMaterial({
                 color: 0xff2244,
                 emissive: 0xff0a30,
-                emissiveIntensity: 3.2,
-                roughness: 0.1
+                emissiveIntensity: 3.4,
+                roughness: 0.06
             });
 
-            // 1. Main Sculpted Hypercar Body (2nd-Gen Roadster side profile extruded with large smooth bevel)
-            const bodyShape = new THREE.Shape();
-            bodyShape.moveTo(2.42, -0.02);                                 // Low sharp front nose tip
-            bodyShape.bezierCurveTo(2.44, 0.14, 2.24, 0.30, 1.85, 0.36);   // Front bumper -> low hood
-            bodyShape.bezierCurveTo(1.38, 0.42, 0.92, 0.46, 0.62, 0.50);   // Sweeping hood -> cowl
-            bodyShape.bezierCurveTo(0.28, 0.78, -0.15, 0.92, -0.68, 0.88); // Fastback windshield & roof
-            bodyShape.bezierCurveTo(-1.35, 0.82, -1.86, 0.64, -2.28, 0.56);// Fastback rear deck
-            bodyShape.bezierCurveTo(-2.40, 0.53, -2.42, 0.36, -2.35, 0.12);// Kammback tail drop
-            bodyShape.lineTo(-2.22, -0.08);                                // Rear diffuser undercut
-            bodyShape.lineTo(2.26, -0.08);                                 // Flat aero underbody
-            bodyShape.closePath();
+            rootObj.traverse((node) => {
+                const name = (node.name || '');
+                if (/^Wheel_(FL|FR|RL|RR)$/i.test(name)) {
+                    roadsterWheels.push(node);
+                }
+                if (!node.isMesh) return;
+                const matName = (node.material && node.material.name) ? node.material.name : '';
+                const key = `${name} ${matName}`;
 
-            const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
-                depth: 1.50,
-                bevelEnabled: true,
-                bevelThickness: 0.26,
-                bevelSize: 0.12,
-                bevelSegments: 10,
-                curveSegments: 32
+                if (/Paint_/i.test(key)) {
+                    // Live-bound to GRAPHIX 12 automotive finishes + custom color picker!
+                    node.material = chromeMaterial;
+                } else if (/Glass_/i.test(key)) {
+                    node.material = glassMat;
+                } else if (/Carbon_/i.test(key)) {
+                    node.material = carbonMat;
+                } else if (/Copper_/i.test(key)) {
+                    node.material = copperMat;
+                } else if (/Amber_/i.test(key)) {
+                    node.material = amberMat;
+                } else if (/Plate_/i.test(key)) {
+                    node.material = plateMat;
+                } else if (/Tire_/i.test(key)) {
+                    node.material = tireMat;
+                } else if (/DarkRim_/i.test(key)) {
+                    node.material = darkRimMat;
+                } else if (/Rim_/i.test(key)) {
+                    node.material = rimMat;
+                } else if (/Rotor_/i.test(key)) {
+                    node.material = rotorMat;
+                } else if (/Caliper_/i.test(key)) {
+                    node.material = caliperMat;
+                } else if (/Headlight_/i.test(key)) {
+                    node.material = headLightMat;
+                } else if (/Taillight_/i.test(key)) {
+                    node.material = tailLightMat;
+                } else if (node.material) {
+                    // Any arbitrary custom Blender GLB mesh without a prefix also gets our live paint finish!
+                    node.material = chromeMaterial;
+                }
             });
-            bodyGeo.translate(0, 0, -0.75);
-            bodyGeo.computeVertexNormals();
-            const bodyMesh = new THREE.Mesh(bodyGeo, chromeMaterial);
-            roadsterGroup.add(bodyMesh);
+        }
 
-            // 2. Muscular Flared Front & Rear Fender Haunches (catches dramatic car-paint reflections)
-            const fenderGeo = new THREE.SphereGeometry(0.55, 28, 20);
-            const fenderCoords = [
-                [ 1.42, 0.22,  0.84, 1.38, 0.62, 0.42],
-                [ 1.42, 0.22, -0.84, 1.38, 0.62, 0.42],
-                [-1.38, 0.30,  0.88, 1.58, 0.72, 0.46],
-                [-1.38, 0.30, -0.88, 1.58, 0.72, 0.46]
-            ];
-            fenderCoords.forEach(([fx, fy, fz, sx, sy, sz]) => {
-                const f = new THREE.Mesh(fenderGeo, chromeMaterial);
-                f.position.set(fx, fy, fz);
-                f.scale.set(sx, sy, sz);
-                roadsterGroup.add(f);
-            });
-
-            // 3. Panoramic Teardrop Tinted Glass Canopy
-            const canopyShape = new THREE.Shape();
-            canopyShape.moveTo(0.76, 0.48);
-            canopyShape.bezierCurveTo(0.32, 0.84, -0.14, 0.96, -0.72, 0.91);
-            canopyShape.bezierCurveTo(-1.26, 0.85, -1.66, 0.68, -1.88, 0.56);
-            canopyShape.lineTo(-1.72, 0.46);
-            canopyShape.lineTo(0.70, 0.44);
-            canopyShape.closePath();
-
-            const canopyGeo = new THREE.ExtrudeGeometry(canopyShape, {
-                depth: 1.14,
-                bevelEnabled: true,
-                bevelThickness: 0.16,
-                bevelSize: 0.07,
-                bevelSegments: 8,
-                curveSegments: 28
-            });
-            canopyGeo.translate(0, 0, -0.57);
-            canopyGeo.computeVertexNormals();
-            const canopyMesh = new THREE.Mesh(canopyGeo, glassMat);
-            roadsterGroup.add(canopyMesh);
-
-            // 4. Aero Carbon/Satin Kit (Front Splitter, Side Skirts, Rear 5-Fin Diffuser, Active Spoiler Lip)
-            const splitter = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.05, 1.88), trimMat);
-            splitter.position.set(2.32, -0.11, 0);
-            roadsterGroup.add(splitter);
-
-            [-0.95, 0.95].forEach((sideZ) => {
-                const skirt = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.08, 0.12), trimMat);
-                skirt.position.set(0.02, -0.10, sideZ);
-                roadsterGroup.add(skirt);
-
-                // Side aero air-curtain intake
-                const intake = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.20, 0.06), trimMat);
-                intake.position.set(-0.62, 0.18, sideZ * 1.03);
-                intake.rotation.z = 0.18;
-                roadsterGroup.add(intake);
-
-                // Sleek side mirror
-                const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.18), chromeMaterial);
-                mirror.position.set(0.55, 0.56, sideZ * 1.08);
-                mirror.rotation.y = sideZ > 0 ? -0.25 : 0.25;
-                roadsterGroup.add(mirror);
-            });
-
-            // Rear diffuser + vertical aero fins
-            const diffuserBase = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.22, 1.76), trimMat);
-            diffuserBase.position.set(-2.22, -0.02, 0);
-            roadsterGroup.add(diffuserBase);
-            for (let i = -2; i <= 2; i++) {
-                const fin = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.20, 0.03), trimMat);
-                fin.position.set(-2.26, -0.05, i * 0.34);
-                roadsterGroup.add(fin);
+        function mountGlbIntoRoadsterGroup(gltfScene) {
+            while (roadsterGroup.children.length > 0) {
+                roadsterGroup.remove(roadsterGroup.children[0]);
             }
 
-            // Active rear spoiler lip
-            const spoiler = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.035, 1.56), trimMat);
-            spoiler.position.set(-2.28, 0.60, 0);
-            spoiler.rotation.z = -0.18;
-            roadsterGroup.add(spoiler);
+            bindRoadsterMaterialsAndWheels(gltfScene);
 
-            // 5. Signature Angular LED Headlights & Full-Width Crimson Tail-Light Bar
-            [-0.64, 0.64].forEach((hz) => {
-                const hl = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.045, 0.26), headLightMat);
-                hl.position.set(2.14, 0.27, hz);
-                hl.rotation.y = hz > 0 ? 0.36 : -0.36;
-                hl.rotation.z = -0.14;
-                roadsterGroup.add(hl);
-            });
+            // Auto-normalize & center the loaded GLB cleanly inside our studio frame
+            const box = new THREE.Box3().setFromObject(gltfScene);
+            const size = new THREE.Vector3();
+            const center = new THREE.Vector3();
+            box.getSize(size);
+            box.getCenter(center);
 
-            const tailBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.055, 1.66), tailLightMat);
-            tailBar.position.set(-2.38, 0.44, 0);
-            roadsterGroup.add(tailBar);
+            const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+            const targetSpan = 5.1;
+            const normScale = targetSpan / maxDim;
 
-            // 6. Four Deep-Dish Multi-Spoke Hypercar Wheels with Red Brake Calipers
-            const wheelPositions = [
-                [ 1.44, -0.02,  0.92, 0.39], // Front-Right
-                [ 1.44, -0.02, -0.92, 0.39], // Front-Left
-                [-1.40,  0.00,  0.96, 0.42], // Rear-Right (staggered slightly larger)
-                [-1.40,  0.00, -0.96, 0.42]  // Rear-Left
-            ];
+            const wrapper = new THREE.Group();
+            gltfScene.position.sub(center);
+            wrapper.add(gltfScene);
+            wrapper.scale.setScalar(normScale);
+            // Orient Tesla Roadster cleanly in side/3-4 hero showcase angle
+            wrapper.rotation.y = Math.PI * 0.5;
+            roadsterGroup.add(wrapper);
 
-            wheelPositions.forEach(([wx, wy, wz, radius]) => {
-                const wheelWrap = new THREE.Group();
-                wheelWrap.position.set(wx, wy, wz);
+            applySubjectLayout();
+        }
 
-                // Wheel-well dark arch backing
-                const well = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.12, radius * 1.12, 0.34, 24), trimMat);
-                well.rotation.x = Math.PI / 2;
-                well.position.z = wz > 0 ? -0.12 : 0.12;
-                wheelWrap.add(well);
-
-                // Spinning wheel sub-group
-                const spinGroup = new THREE.Group();
-
-                const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.32, 32), tireMat);
-                tire.rotation.x = Math.PI / 2;
-                spinGroup.add(tire);
-
-                // Outer metallic rim lip
-                const rimRing = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.74, 0.032, 12, 32), rimMat);
-                rimRing.position.z = wz > 0 ? 0.15 : -0.15;
-                spinGroup.add(rimRing);
-
-                // Inner hub
-                const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.18, radius * 0.18, 0.34, 16), rimMat);
-                hub.rotation.x = Math.PI / 2;
-                spinGroup.add(hub);
-
-                // 10 turbine aero spokes
-                for (let s = 0; s < 10; s++) {
-                    const a = (s / 10) * Math.PI * 2;
-                    const spoke = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.68, 0.032, 0.04), rimMat);
-                    spoke.position.set(Math.cos(a) * radius * 0.37, Math.sin(a) * radius * 0.37, wz > 0 ? 0.13 : -0.13);
-                    spoke.rotation.z = a + 0.22;
-                    spinGroup.add(spoke);
-                }
-
-                wheelWrap.add(spinGroup);
-                roadsterWheels.push(spinGroup);
-
-                // Stationary red brake caliper inside the wheel
-                const caliper = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.32, radius * 0.50, 0.10), caliperMat);
-                caliper.position.set(-radius * 0.34, 0.04, wz > 0 ? 0.07 : -0.07);
-                wheelWrap.add(caliper);
-
-                roadsterGroup.add(wheelWrap);
-            });
-
-            // Scale & position nicely inside the studio pivot
-            roadsterGroup.scale.setScalar(0.92);
-            roadsterGroup.position.set(0, -0.18, 0);
+        function buildTeslaRoadster() {
+            roadsterGroup = new THREE.Group();
             roadsterGroup.visible = false;
             logoPivot.add(roadsterGroup);
+
+            if (typeof THREE.GLTFLoader !== 'function') {
+                console.error('GLTFLoader missing');
+                return;
+            }
+            const loader = new THREE.GLTFLoader();
+            loader.load(
+                '/assets/models/tesla_roadster.glb?v=2026',
+                (gltf) => {
+                    mountGlbIntoRoadsterGroup(gltf.scene);
+                },
+                undefined,
+                (err) => {
+                    console.error('Failed to load Blender tesla_roadster.glb:', err);
+                }
+            );
+        }
+
+        function handleCustomGlbUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file || typeof THREE.GLTFLoader !== 'function') return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const loader = new THREE.GLTFLoader();
+                loader.parse(
+                    ev.target.result,
+                    '',
+                    (gltf) => {
+                        mountGlbIntoRoadsterGroup(gltf.scene);
+                        const lbl = document.getElementById('customGlbBtnText');
+                        if (lbl) lbl.textContent = `Loaded: ${file.name}`;
+                        setSubjectMode('roadster', true);
+                    },
+                    (err) => {
+                        console.error('GLB parse failed:', err);
+                        showToast('Could not parse .GLB file', 'error');
+                    }
+                );
+            };
+            reader.readAsArrayBuffer(file);
         }
 
         function applySubjectLayout() {
@@ -2034,7 +2031,7 @@
             if (textMesh) {
                 textMesh.visible = (mode === 'text' || mode === 'both');
                 if (mode === 'both') {
-                    textMesh.position.set(0, 1.15, 0);
+                    textMesh.position.set(0, 1.25, 0);
                     textMesh.scale.setScalar(0.68);
                 } else {
                     textMesh.position.set(0, 0, 0);
@@ -2045,10 +2042,10 @@
                 roadsterGroup.visible = (mode === 'roadster' || mode === 'both');
                 if (mode === 'both') {
                     roadsterGroup.position.set(0, -0.58, 0);
-                    roadsterGroup.scale.setScalar(0.84);
+                    roadsterGroup.scale.setScalar(0.86);
                 } else {
-                    roadsterGroup.position.set(0, -0.18, 0);
-                    roadsterGroup.scale.setScalar(0.96);
+                    roadsterGroup.position.set(0, -0.10, 0);
+                    roadsterGroup.scale.setScalar(1.02);
                 }
             }
         }
@@ -2459,7 +2456,7 @@
 
             if (roadsterGroup && roadsterGroup.visible && roadsterWheels.length > 0) {
                 const wheelSpin = delta * (isExportingVideo ? exportLoopState.spinVel : config.spinSpeed) * 1.6;
-                roadsterWheels.forEach((w) => { w.rotation.z -= wheelSpin; });
+                roadsterWheels.forEach((w) => { w.rotation.x += wheelSpin; });
             }
 
             if (orbitalGroup && orbitalGroup.visible) {
